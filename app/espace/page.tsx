@@ -6,7 +6,7 @@ import { supabase } from "@/lib/supabase";
 
 type Profile = { id:string; display_name:string; role:"player"|"gm"|"admin"; email:string|null };
 type GameDate = { id:string; title:string; starts_at:string; ends_at:string; location:string|null; status?:string };
-type TableRow = { id:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; level:string; format:string; expected_sessions:number|null; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
+type TableRow = { id:string; game_date_id?:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; level:string; format:string; expected_sessions:number|null; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
 type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; level:string; format:string; expected_sessions:number|null; status:string; gm:{display_name:string}|null };
 type Registration = { id:string; status:string; requested_at:string; player_name?:string; table_name?:string; gm_name?:string; game_date?:string; table_id?:string; game_tables:{scenario_title:string;capacity:number;game_dates:{starts_at:string;title:string}|null}|null };
 type RosterEntry = { registration_id:string; table_id:string; scenario_title:string; player_name:string; status:string; requested_at:string; game_date:string };
@@ -44,6 +44,7 @@ export default function EspacePage() {
   const [expectedSessions,setExpectedSessions] = useState("6");
   const [selectedDate,setSelectedDate] = useState("");
   const [tableProposal,setTableProposal] = useState("");
+  const [overviewDate,setOverviewDate] = useState("");
 
   const load = useCallback(async () => {
     if (!supabase) { setError("Supabase n'est pas configuré. Ajoute les clés dans .env.local."); return; }
@@ -62,7 +63,7 @@ export default function EspacePage() {
         gm:null
       })) as TableRow[]);
     } else {
-      let tableQuery = supabase.from("game_tables").select("id,scenario_title,system_name,description,capacity,status,level,format,expected_sessions,game_dates(title,starts_at,location),gm:profiles!game_tables_gm_id_fkey(display_name)").in("status",["open","planning"]).order("created_at",{ascending:false});
+      let tableQuery = supabase.from("game_tables").select("id,game_date_id,scenario_title,system_name,description,capacity,status,level,format,expected_sessions,game_dates(title,starts_at,location),gm:profiles!game_tables_gm_id_fkey(display_name)").in("status",["open","planning"]).order("created_at",{ascending:false});
       if (p.role==="gm") tableQuery = tableQuery.eq("gm_id",user.id);
       const {data:t} = await tableQuery;
       setTables((t||[]) as unknown as TableRow[]);
@@ -204,8 +205,11 @@ export default function EspacePage() {
     if(!prop){setError("Sélectionne une proposition validée.");setBusy(false);return;}
     const plannedDate=dates.find(d=>d.id===selectedDate);
     if(!plannedDate || new Date(plannedDate.starts_at).getTime()!==new Date(prop.preferred_date).getTime()){setError("La date de la table doit correspondre à la date choisie par le MJ dans sa proposition.");setBusy(false);return;}
+    const {data:existing,error:existingError}=await supabase.from("game_tables").select("id").eq("proposal_id",prop.id).limit(1);
+    if(existingError){setError(existingError.message);setBusy(false);return;}
+    if(existing?.length){setError("Une table existe déjà pour cette proposition. Consulte la liste des tables de la date.");setBusy(false);return;}
     const {error}=await supabase.from("game_tables").insert({game_date_id:selectedDate,proposal_id:prop.id,gm_id:prop.gm_id,scenario_title:prop.scenario_title,system_name:prop.system_name,capacity:prop.max_players,status:"open",level:prop.level,format:prop.format,expected_sessions:prop.expected_sessions});
-    setBusy(false);if(error)setError(error.message);else{setNotice("Table créée.");load();}
+    setBusy(false);if(error)setError(error.message);else{setNotice("Table créée.");setTableProposal("");setOverviewDate(selectedDate);load();}
   }
 
   if(error && !profile) return <main className="shell"><a className="brand" href="/">🎲 JDR <span>MANAGER</span></a><div className="notice">{error}</div><a href="/connexion" className="btn">Se connecter</a></main>;
@@ -310,6 +314,19 @@ export default function EspacePage() {
         </div>
         <button className="btn" disabled={busy}>Créer la table et ouvrir les inscriptions</button>
       </form>
+      <h2 className="section-title">Tables par date</h2>
+      <div className="card form">
+        <label>Afficher les tables de la date
+          <select value={overviewDate} onChange={e=>setOverviewDate(e.target.value)}>
+            <option value="">Choisir une date</option>
+            {dates.map(d=><option key={d.id} value={d.id}>{d.title} — {new Date(d.starts_at).toLocaleString("fr-FR")}</option>)}
+          </select>
+        </label>
+        {overviewDate&&(()=>{
+          const dayTables=tables.filter(t=>t.game_date_id===overviewDate);
+          return dayTables.length===0?<p>Aucune table créée pour cette date.</p>:<div className="grid">{dayTables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.status}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"} · {t.capacity} places</p><p>{t.gm?.display_name||"MJ"} · {t.format==="campaign"?"Campagne":"One-shot"} · {t.level==="beginner"?"Débutant":t.level==="first_experience"?"Une première expérience est souhaitée":"Expert"}</p></article>)}</div>;
+        })()}
+      </div>
       <h2 className="section-title">Demandes et affectations des joueurs</h2>
       <div className="card">
         {registrations.length===0?<p>Aucune demande pour le moment.</p>:registrations.map(r=><div className="list-row" key={r.id}>
