@@ -16,6 +16,7 @@ export default function EspacePage() {
   const router = useRouter();
   const [profile,setProfile] = useState<Profile|null>(null);
   const [tables,setTables] = useState<TableRow[]>([]);
+  const [availableTables,setAvailableTables] = useState<TableRow[]>([]);
   const [dates,setDates] = useState<GameDate[]>([]);
   const [proposals,setProposals] = useState<Proposal[]>([]);
   const [registrations,setRegistrations] = useState<Registration[]>([]);
@@ -71,6 +72,16 @@ export default function EspacePage() {
     if (p.role==="gm" || p.role==="admin") {
       const {data:ds} = await supabase.from("game_dates").select("id,title,starts_at,ends_at,location,status").in("status",["planning","open"]).gte("starts_at",new Date().toISOString()).order("starts_at",{ascending:true});
       setDates((ds||[]) as GameDate[]);
+    }
+    if (p.role==="admin") {
+      const {data:available,error:availableError} = await supabase.rpc("list_open_tables");
+      if (availableError) setError("Impossible de charger les tables ouvertes : "+availableError.message);
+      setAvailableTables((available||[]).map((row:any)=>({
+        id:row.table_id, scenario_title:row.scenario_title, system_name:row.system_name,
+        description:row.description, capacity:row.capacity, seats_remaining:Number(row.seats_remaining),
+        level:row.level, format:row.format, expected_sessions:row.expected_sessions,
+        status:"open", game_dates:{title:row.session_title,starts_at:row.starts_at,location:row.location}, gm:null
+      })) as TableRow[]);
     }
     if (p.role==="admin") {
       const {data:people} = await supabase.from("profiles").select("id,display_name,role,email,is_locked").order("created_at",{ascending:false});
@@ -289,10 +300,27 @@ export default function EspacePage() {
     </>}
 
     {profile.role==="admin"&&<>
+      <section id="admin-join-tables">
+        <h2 className="section-title">S'inscrire à une table</h2>
+        <p className="muted">Tu peux participer comme joueur aux dates où tu n'es pas MJ d'une table validée.</p>
+        <div className="grid">
+          {availableTables.length===0&&<div className="card"><p>Aucune table ouverte pour le moment.</p></div>}
+          {availableTables.map(t=><article className="card" key={t.id}>
+            <div className="eyebrow">{t.game_dates?.title||"Date à confirmer"}</div><h3>{t.scenario_title}</h3>
+            <p>{t.system_name||"Système non précisé"} · {t.format==="campaign"?"Campagne":"One-shot"}</p>
+            <p>{t.game_dates?.starts_at?new Date(t.game_dates.starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}{t.game_dates?.location?" · "+t.game_dates.location:""}</p>
+            <p>{t.seats_remaining} place(s) restante(s) sur {t.capacity}</p>
+            <button className="btn" disabled={busy||t.seats_remaining<=0||registrations.some(r=>r.table_id===t.id&&r.status==="accepted")} onClick={()=>register(t.id)}>{registrations.some(r=>r.table_id===t.id&&r.status==="accepted")?"Déjà accepté":"Demander une place"}</button>
+          </article>)}
+        </div>
+      </section>
+    </>}
+    {profile.role==="admin"&&<>
       <details className="card admin-menu">
         <summary>☰ Menu administration</summary>
         <nav className="admin-menu-links">
           <a href="#admin-presenter">Présenter une partie</a>
+          <a href="#admin-join-tables">S’inscrire à une table</a>
           <a href="#admin-users">Gestion des utilisateurs</a>
           <a href="#admin-dates">Dates de jeu</a>
           <a href="#admin-proposals">Propositions des MJ</a>
