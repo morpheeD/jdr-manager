@@ -225,7 +225,7 @@ export default function EspacePage() {
   return <main className="shell">
     <header className="top"><a className="brand" href="/">🎲 JDR <span>MANAGER</span></a><div className="top-actions"><span className="pill">{profile.role==="admin"?"Administrateur":profile.role==="gm"?"Maître du jeu":"Joueur"} · {profile.display_name}</span><button className="btn secondary small" onClick={logout}>Déconnexion</button></div></header>
     <div className="dashboard-head"><div><div className="eyebrow">Espace personnel</div><h1>Bienvenue, {profile.display_name}</h1><p className="muted">Voici les sessions et les actions disponibles selon ton rôle.</p></div></div>
-    {notice&&<div className="notice">{notice}</div>}{error&&<div className="error">{error}</div>}
+    {profile.role!=="admin"&&notice&&<div className="notice">{notice}</div>}{profile.role!=="admin"&&error&&<div className="error">{error}</div>}
 
     {profile.role==="player"&&<>
       <h2 className="section-title">Scénarios et tables ouvertes</h2>
@@ -413,6 +413,14 @@ export default function EspacePage() {
       <h2 id="admin-planned-dates" className="section-title">Dates planifiées</h2>
       <div className="card">{dates.length===0?<p>Aucune date créée.</p>:dates.map(d=><div className="list-row" key={d.id}><div><b>{d.title}</b><p>{new Date(d.starts_at).toLocaleString("fr-FR")} – {new Date(d.ends_at).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})} · {d.location||"Lieu à préciser"}</p></div></div>)}</div>
     </>}
+    {profile.role==="admin"&&(notice||error)&&<div className="admin-feedback-backdrop" role="presentation" onClick={()=>{setNotice("");setError("");}}>
+      <section className="admin-feedback-modal" role="dialog" aria-modal="true" aria-labelledby="admin-feedback-title" onClick={e=>e.stopPropagation()}>
+        <div className={error?"admin-feedback-icon is-error":"admin-feedback-icon"}>{error?"!":"✓"}</div>
+        <h2 id="admin-feedback-title">{error?"Une erreur est survenue":"Action effectuée"}</h2>
+        <p>{error||notice}</p>
+        <button className="btn" onClick={()=>{setNotice("");setError("");}}>Fermer</button>
+      </section>
+    </div>}
     <footer className="footer">JDR Manager · Les décisions d'affectation restent manuelles.</footer>
   </main>;
 }
