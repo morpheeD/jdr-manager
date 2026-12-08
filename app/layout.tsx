@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "JDR Manager",
+  title: "Place D Jeux By Fabulis",
   description: "Gestion des sessions, maîtres du jeu et joueurs",
 };
 
