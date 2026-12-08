@@ -8,7 +8,7 @@ type Profile = { id:string; display_name:string; role:"player"|"gm"|"admin"; ema
 type GameDate = { id:string; title:string; starts_at:string; ends_at:string; location:string|null; status?:string };
 type TableRow = { id:string; proposal_id?:string|null; game_date_id?:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; level:string; format:string; expected_sessions:number|null; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
 type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; level:string; format:string; expected_sessions:number|null; status:string; gm:{display_name:string}|null };
-type Registration = { id:string; status:string; requested_at:string; player_name?:string; table_name?:string; gm_name?:string; game_date?:string; table_id?:string; game_tables:{scenario_title:string;capacity:number;game_dates:{starts_at:string;title:string;location:string|null}|null}|null };
+type Registration = { id:string; status:string; requested_at:string; player_name?:string; table_name?:string; gm_name?:string; game_date?:string; table_id?:string; scenario_title?:string|null; game_date_title?:string|null; starts_at?:string|null; location?:string|null; game_tables?:{scenario_title:string;capacity:number;game_dates:{starts_at:string;title:string;location:string|null}|null}|null };
 type RosterEntry = { registration_id:string; table_id:string; scenario_title:string; player_name:string; status:string; requested_at:string; game_date:string; game_starts_at:string; game_location:string|null };
 type HistoryEntry = { id:string; action:string; reason:string|null; occurred_at:string; player_name:string; scenario_title:string|null; date_title:string|null };
 
@@ -81,8 +81,9 @@ export default function EspacePage() {
       setProposals((pr||[]) as unknown as Proposal[]);
     }
     if (p.role==="player") {
-      const {data:r} = await supabase.from("registrations").select("id,status,requested_at,game_tables(scenario_title,capacity,game_dates(starts_at,title,location))").eq("player_id",user.id).order("requested_at",{ascending:false});
-      setRegistrations((r||[]) as unknown as Registration[]);
+      const {data:r,error:registrationError} = await supabase.rpc("list_my_registrations");
+      if (registrationError) setError("Impossible de charger tes demandes : "+registrationError.message);
+      setRegistrations((r||[]) as Registration[]);
     }
     if (p.role==="gm" || p.role==="admin") {
       const {data:privateRoster} = await supabase.rpc("list_private_roster");
@@ -227,7 +228,7 @@ export default function EspacePage() {
         {tables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.game_dates?.title||"Date à confirmer"}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"}</p><p><b>Niveau :</b> {t.level==="beginner"?"Débutant":t.level==="first_experience"?"Une première expérience est souhaitée":"Expert"} · <b>Format :</b> {t.format==="campaign"?"Campagne":"One-shot"}{t.format==="campaign"&&t.expected_sessions?" · "+t.expected_sessions+" sessions prévues":""}</p><p>{t.description||"Aucune description supplémentaire."}</p><div className="card-meta"><span>{t.seats_remaining!==undefined?`${t.seats_remaining} place(s) restante(s) sur ${t.capacity}`:`Capacité : ${t.capacity} joueurs`}</span><span>{t.game_dates?.starts_at?new Date(t.game_dates.starts_at).toLocaleString("fr-FR"):"Date à confirmer"}</span></div><button className="btn" disabled={busy||t.status!=="open"||(t.seats_remaining!==undefined&&t.seats_remaining<=0)} onClick={()=>register(t.id)}>Demander une place</button></article>)}
       </div>
       <h2 className="section-title">Mes demandes</h2>
-      <div className="card">{registrations.length===0?<p>Tu n'as pas encore de demande d'inscription.</p>:registrations.map(r=><div className="list-row" key={r.id}><div><b>{r.game_tables?.scenario_title||"Table"}</b><p>{r.game_tables?.game_dates?.title||"Date non précisée"}</p><p>{r.game_tables?.game_dates?.starts_at?new Date(r.game_tables.game_dates.starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}{r.game_tables?.game_dates?.location?" · "+r.game_tables.game_dates.location:" · Lieu à confirmer"}</p></div><span className="status">{r.status==="accepted"?"Acceptée":r.status==="pending"?"En attente":r.status==="rejected"?"Refusée":r.status}</span></div>)}</div>
+      <div className="card">{registrations.length===0?<p>Tu n'as pas encore de demande d'inscription.</p>:registrations.map(r=><div className="list-row" key={r.id}><div><b>{r.scenario_title||"Scénario indisponible"}</b><p>{r.game_date_title||"Date non précisée"}</p><p>{r.starts_at?new Date(r.starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}{r.location?" · "+r.location:" · Lieu à confirmer"}</p></div><span className="status">{r.status==="accepted"?"Acceptée":r.status==="pending"?"En attente":r.status==="rejected"?"Refusée":r.status}</span></div>)}</div>
     </>}
 
     {profile.role==="gm"&&<>
