@@ -89,11 +89,11 @@ export default function InvitationPage() {
 
   return (
     <main className="shell auth-shell">
-      <a className="brand" href="/">🎲 JDR <span>MANAGER</span></a>
+      <a className="brand" href="/">🎲 Place D Jeux <span>By Fabulis</span></a>
       <section className="auth-card">
         <div className="eyebrow">{recovery?"Réinitialisation du mot de passe":"Invitation"}</div>
         <h1>{recovery?"Choisis un nouveau mot de passe.":"Bienvenue dans l'aventure."}</h1>
-        <p className="muted">{recovery?"Définis un nouveau mot de passe pour retrouver l'accès à ton compte JDR Manager.":"Choisis ton mot de passe pour activer ton compte JDR Manager."}</p>
+        <p className="muted">{recovery?"Définis un nouveau mot de passe pour retrouver l'accès à ton compte Place D Jeux By Fabulis.":"Choisis ton mot de passe pour activer ton compte Place D Jeux By Fabulis."}</p>
         {!ready ? <p className="muted">Vérification du lien…</p> : !valid ? (
           <div className="notice">{message || "Lien d'invitation invalide ou expiré."}</div>
         ) : (
