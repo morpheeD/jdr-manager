@@ -93,3 +93,8 @@ Cette version constitue un socle fonctionnel, mais n'a pas encore passé une rec
 - comportement mobile et gestion des erreurs.
 
 Les notifications e-mail métier, la gestion graphique des rôles MJ, les tests automatisés et les règles de conservation des données restent à compléter.
+
+
+## Déploiement Vercel
+
+Le dépôt GitHub est relié au projet Vercel `jdr-manager`. Les déploiements automatiques sont déclenchés par les nouveaux commits sur la branche de production. Les variables publiques Supabase doivent être disponibles au minimum dans l'environnement Production ; pour les déploiements Preview, elles doivent aussi être configurées dans Vercel.
