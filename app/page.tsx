@@ -4,7 +4,7 @@ export default function Home() {
       <div className="brand">🎲 Place D Jeux <span>By Fabulis</span></div>
     </header>
     <section className="hero">
-      <div className="actions">
+      <div className="actions" style={{justifyContent:"center", marginTop:0}}>
         <a className="btn" href="/connexion">Connexion / Inscription</a>
       </div>
     </section>
