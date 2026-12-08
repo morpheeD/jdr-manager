@@ -170,7 +170,7 @@ export default function EspacePage() {
       <h2 className="section-title">Proposer une partie</h2>
       <form className="card form" onSubmit={createProposal}>
         <label>Nom du scénario<input required value={scenario} onChange={e=>setScenario(e.target.value)} placeholder="La crypte des brumes"/></label>
-        <div className="two-col"><label>Système de jeu<input value={system} onChange={e=>setSystem(e.target.value)} placeholder="D&D 5e, Cthulhu…"/></label><label>Date souhaitée<input type="datetime-local" required value={proposalDate} onChange={e=>setProposalDate(e.target.value)}/></label></div>
+        <div className="two-col"><label>Système de jeu<input value={system} onChange={e=>setSystem(e.target.value)} placeholder="D&D 5e, Cthulhu…"/></label><label>Date souhaitée<input lang="fr-FR" type="datetime-local" required value={proposalDate} onChange={e=>setProposalDate(e.target.value)}/></label></div>
         <div className="two-col"><label>Nombre maximum de joueurs<input type="number" min="1" max="12" required value={capacity} onChange={e=>setCapacity(e.target.value)}/></label><label>Description<textarea value={description} onChange={e=>setDescription(e.target.value)} placeholder="Pitch, ambiance, niveau requis…"/></label></div>
         <button className="btn" disabled={busy}>Envoyer la proposition</button>
       </form>
@@ -183,7 +183,7 @@ export default function EspacePage() {
       <h2 className="section-title">Créer une date de jeu</h2>
       <form className="card form" onSubmit={createDate}>
         <label>Nom de l'événement<input required value={dateTitle} onChange={e=>setDateTitle(e.target.value)} placeholder="Soirée JDR de décembre"/></label>
-        <div className="two-col"><label>Date et heure<input type="datetime-local" required value={dateAt} onChange={e=>setDateAt(e.target.value)}/></label><label>Lieu<input value={dateLocation} onChange={e=>setDateLocation(e.target.value)} placeholder="Salle, adresse ou en ligne"/></label></div>
+        <div className="two-col"><label>Date et heure<input lang="fr-FR" type="datetime-local" required value={dateAt} onChange={e=>setDateAt(e.target.value)}/></label><label>Lieu<input value={dateLocation} onChange={e=>setDateLocation(e.target.value)} placeholder="Salle, adresse ou en ligne"/></label></div>
         <button className="btn" disabled={busy}>Créer la date</button>
       </form>
       <h2 className="section-title">Propositions des MJ</h2>
