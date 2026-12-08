@@ -37,6 +37,12 @@ export default function EspacePage() {
   const [dateEndAt,setDateEndAt] = useState("");
   const [dateLocation,setDateLocation] = useState("");
   const [dateReferent,setDateReferent] = useState("");
+  const [editingDateId,setEditingDateId] = useState("");
+  const [editDateTitle,setEditDateTitle] = useState("");
+  const [editDateAt,setEditDateAt] = useState("");
+  const [editDateEndAt,setEditDateEndAt] = useState("");
+  const [editDateLocation,setEditDateLocation] = useState("");
+  const [editDateReferent,setEditDateReferent] = useState("");
   const [scenario,setScenario] = useState("");
   const [system,setSystem] = useState("");
   const [proposalDate,setProposalDate] = useState("");
@@ -209,6 +215,26 @@ export default function EspacePage() {
     setBusy(true);setNotice("");setError("");
     const {error}=await supabase.from("game_dates").insert({title:dateTitle,starts_at:new Date(dateAt).toISOString(),ends_at:new Date(dateEndAt).toISOString(),location:dateLocation||null,referent:dateReferent.trim(),created_by:profile.id});
     setBusy(false); if(error)setError(error.message);else{setNotice("Date créée.");setDateTitle("");setDateAt("");setDateEndAt("");setDateLocation("");setDateReferent("");load();}
+  }
+  function startEditDate(d:GameDate){
+    const localValue=(value:string)=>{const date=new Date(value);date.setMinutes(date.getMinutes()-date.getTimezoneOffset());return date.toISOString().slice(0,16);};
+    setEditingDateId(d.id);setEditDateTitle(d.title);setEditDateAt(localValue(d.starts_at));setEditDateEndAt(localValue(d.ends_at));setEditDateLocation(d.location||"");setEditDateReferent(d.referent||"");
+  }
+  async function saveDate(e:FormEvent){
+    e.preventDefault();if(!supabase||!editingDateId)return;
+    if(!editDateAt||!editDateEndAt||new Date(editDateEndAt)<=new Date(editDateAt)){setError("L’heure de fin doit être postérieure à l’heure de début.");return;}
+    setBusy(true);setError("");setNotice("");
+    const {error}=await supabase.rpc("admin_update_game_date",{target_game_date_id:editingDateId,new_title:editDateTitle.trim(),new_starts_at:new Date(editDateAt).toISOString(),new_ends_at:new Date(editDateEndAt).toISOString(),new_location:editDateLocation,new_referent:editDateReferent});
+    setBusy(false);
+    if(error)setError(error.message);else{setNotice("Date modifiée. Les propositions en attente ou validées ont été recalées sur le nouvel horaire.");setEditingDateId("");await load();}
+  }
+  async function cancelDate(d:GameDate){
+    if(!supabase||busy)return;
+    if(!window.confirm("Annuler « "+d.title+" » ? Toutes les tables de cette date seront annulées et les demandes des joueurs passeront en statut annulé. L’historique sera conservé."))return;
+    setBusy(true);setError("");setNotice("");
+    const {data,error}=await supabase.rpc("admin_cancel_game_date",{target_game_date_id:d.id});
+    setBusy(false);
+    if(error)setError(error.message);else{setNotice("Date annulée. "+Number(data?.tables_cancelled||0)+" table(s) et "+Number(data?.registrations_cancelled||0)+" inscription(s) annulée(s). L’historique est conservé.");setEditingDateId("");await load();}
   }
   async function createProposal(e:FormEvent){
     e.preventDefault(); if(!supabase||!profile)return;
@@ -519,7 +545,7 @@ export default function EspacePage() {
         </div>)}
       </div>
       <h2 id="admin-planned-dates" className="section-title">Dates planifiées</h2>
-      <div className="card">{dates.length===0?<p>Aucune date créée.</p>:dates.map(d=><div className="list-row" key={d.id}><div><b>{d.title}</b><p>{new Date(d.starts_at).toLocaleString("fr-FR")} – {new Date(d.ends_at).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})} · {d.location||"Lieu à préciser"}</p></div></div>)}</div>
+      <div className="card">{dates.length===0?<p>Aucune date planifiée.</p>:dates.map(d=><div key={d.id} className="planned-date-item"><div className="list-row"><div><b>{d.title}</b><p>{new Date(d.starts_at).toLocaleString("fr-FR")} – {new Date(d.ends_at).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})} · {d.location||"Lieu à préciser"} · Référent : {d.referent||"Non renseigné"}</p></div><div className="actions"><button type="button" className="btn secondary small" disabled={busy} onClick={()=>startEditDate(d)}>Modifier</button><button type="button" className="btn secondary small" disabled={busy} onClick={()=>cancelDate(d)}>Annuler la date</button></div></div>{editingDateId===d.id&&<form className="card form" onSubmit={saveDate}><label>Nom de l’événement<input required value={editDateTitle} onChange={e=>setEditDateTitle(e.target.value)}/></label><div className="two-col"><label>Début<input type="datetime-local" required value={editDateAt} onChange={e=>setEditDateAt(e.target.value)}/></label><label>Fin<input type="datetime-local" required min={editDateAt||undefined} value={editDateEndAt} onChange={e=>setEditDateEndAt(e.target.value)}/></label></div><label>Lieu<input value={editDateLocation} onChange={e=>setEditDateLocation(e.target.value)} placeholder="Salle, adresse ou en ligne"/></label><label>Référent de l’association<input required maxLength={100} value={editDateReferent} onChange={e=>setEditDateReferent(e.target.value)} placeholder="Nom et prénom du référent"/></label><div className="actions"><button className="btn" disabled={busy||!editDateReferent.trim()}>Enregistrer</button><button type="button" className="btn secondary" disabled={busy} onClick={()=>setEditingDateId("")}>Fermer</button></div></form>}</div>)}</div>
     </>}
     {profile.role==="admin"&&(notice||error)&&<div className="admin-feedback-backdrop" role="presentation" onClick={()=>{setNotice("");setError("");}}>
       <section className="admin-feedback-modal" role="dialog" aria-modal="true" aria-labelledby="admin-feedback-title" onClick={e=>e.stopPropagation()}>
