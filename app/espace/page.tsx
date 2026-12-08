@@ -349,6 +349,7 @@ export default function EspacePage() {
           <a href="#admin-registrations">Demandes et affectations</a>
           <a href="#admin-rotation">Suggestions de rotation</a>
           <a href="#admin-roster">Joueurs des tables</a>
+          <a href="#admin-player-summary">Synthèse des participations</a>
           <a href="#admin-history">Historique</a>
           <a href="#admin-planned-dates">Dates planifiées</a>
         </nav>
