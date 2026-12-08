@@ -232,7 +232,22 @@ export default function EspacePage() {
       <form className="card form" onSubmit={createProposal}>
         <label>Nom du scénario<input required value={scenario} onChange={e=>setScenario(e.target.value)} placeholder="La crypte des brumes"/></label>
         <div className="two-col"><label>Système de jeu<input value={system} onChange={e=>setSystem(e.target.value)} placeholder="D&D 5e, Cthulhu…"/></label><label>Date planifiée<select required value={proposalDate} onChange={e=>setProposalDate(e.target.value)}><option value="">Choisir une date créée par l'administrateur</option>{dates.map(d=><option key={d.id} value={d.id}>{d.title} — {new Date(d.starts_at).toLocaleString("fr-FR")}{d.location?" · "+d.location:""}</option>)}</select></label></div>
-        <div className="two-col"><label>Nombre maximum de joueurs<input type="number" min="1" max="12" required value={capacity} onChange={e=>setCapacity(e.target.value)}/></label><label>Niveau recommandé</label><div className="actions">{[{value:"beginner",label:"Débutant"},{value:"first_experience",label:"Une première expérience est souhaitée"},{value:"expert",label:"Expert"}].map(o=><button key={o.value} type="button" className={level===o.value?"btn small":"btn secondary small"} aria-pressed={level===o.value} onClick={()=>setLevel(o.value as typeof level)}>{o.label}</button>)}</div><label>Format de la partie</label><div className="actions"><button type="button" className={format==="one_shot"?"btn small":"btn secondary small"} aria-pressed={format==="one_shot"} onClick={()=>setFormat("one_shot")}>One-shot</button><button type="button" className={format==="campaign"?"btn small":"btn secondary small"} aria-pressed={format==="campaign"} onClick={()=>setFormat("campaign")}>Campagne</button></div>{format==="campaign"&&<label>Nombre de sessions attendues<input type="number" min="2" max="100" required value={expectedSessions} onChange={e=>setExpectedSessions(e.target.value)}/></label>}<label>Description<textarea value={description} onChange={e=>setDescription(e.target.value)} placeholder="Pitch, ambiance, niveau requis…"/></label></div>
+        <div className="two-col proposal-fields">
+          <label>Nombre maximum de joueurs<input type="number" min="1" max="12" required value={capacity} onChange={e=>setCapacity(e.target.value)}/></label>
+          <div className="choice-group">
+            <span className="field-label">Niveau recommandé</span>
+            <div className="choice-buttons">{[{value:"beginner",label:"Débutant"},{value:"first_experience",label:"Une première expérience est souhaitée"},{value:"expert",label:"Expert"}].map(o=><button key={o.value} type="button" className={level===o.value?"btn small":"btn secondary small"} aria-pressed={level===o.value} onClick={()=>setLevel(o.value as typeof level)}>{o.label}</button>)}</div>
+          </div>
+          <div className="choice-group">
+            <span className="field-label">Format de la partie</span>
+            <div className="choice-buttons">
+              <button type="button" className={format==="one_shot"?"btn small":"btn secondary small"} aria-pressed={format==="one_shot"} onClick={()=>setFormat("one_shot")}>One-shot</button>
+              <button type="button" className={format==="campaign"?"btn small":"btn secondary small"} aria-pressed={format==="campaign"} onClick={()=>setFormat("campaign")}>Campagne</button>
+            </div>
+          </div>
+          {format==="campaign"&&<label>Nombre de sessions attendues<input type="number" min="2" max="100" required value={expectedSessions} onChange={e=>setExpectedSessions(e.target.value)}/></label>}
+          <label className="proposal-description">Description<textarea value={description} onChange={e=>setDescription(e.target.value)} placeholder="Pitch, ambiance, niveau requis…"/></label>
+        </div>
         <button className="btn" disabled={busy||dates.length===0||!proposalDate}>Envoyer la proposition</button>
         {dates.length===0&&<p className="muted">Aucune date future n'est planifiée pour le moment. Contacte l'administrateur pour qu'il en crée une.</p>}
       </form>
