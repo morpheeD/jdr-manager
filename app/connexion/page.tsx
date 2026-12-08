@@ -48,7 +48,7 @@ export default function ConnexionPage() {
     setResetBusy(true);
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/invitation`,
+        redirectTo: `${window.location.origin}/invitation?flow=recovery`,
       });
       if (error) throw error;
       setMessage("Si un compte correspond à cette adresse, un e-mail de réinitialisation vient d'être envoyé. Vérifie aussi tes courriers indésirables.");
