@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
 type Profile = { id:string; display_name:string; role:"player"|"gm"|"admin"; email:string|null };
-type GameDate = { id:string; title:string; starts_at:string; ends_at:string; location:string|null };
+type GameDate = { id:string; title:string; starts_at:string; ends_at:string; location:string|null; status?:string };
 type TableRow = { id:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
 type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; status:string; gm:{display_name:string}|null };
 type Registration = { id:string; status:string; requested_at:string; player_name?:string; table_name?:string; gm_name?:string; game_date?:string; table_id?:string; game_tables:{scenario_title:string;capacity:number;game_dates:{starts_at:string;title:string}|null}|null };
@@ -64,11 +64,13 @@ export default function EspacePage() {
       const {data:t} = await tableQuery;
       setTables((t||[]) as unknown as TableRow[]);
     }
+    if (p.role==="gm" || p.role==="admin") {
+      const {data:ds} = await supabase.from("game_dates").select("id,title,starts_at,ends_at,location,status").in("status",["planning","open"]).gte("starts_at",new Date().toISOString()).order("starts_at",{ascending:true});
+      setDates((ds||[]) as GameDate[]);
+    }
     if (p.role==="admin") {
       const {data:people} = await supabase.from("profiles").select("id,display_name,role,email").order("created_at",{ascending:false});
       setUsers((people||[]) as Profile[]);
-      const {data:ds} = await supabase.from("game_dates").select("id,title,starts_at,ends_at,location").order("starts_at",{ascending:true});
-      setDates((ds||[]) as GameDate[]);
     }
     if (p.role==="admin") {
       const {data:pr} = await supabase.from("gm_proposals").select("id,gm_id,scenario_title,system_name,preferred_date,max_players,status,gm:profiles!gm_proposals_gm_id_fkey(display_name)").order("created_at",{ascending:false});
@@ -156,9 +158,12 @@ export default function EspacePage() {
     setBusy(false); if(error)setError(error.message);else{setNotice("Date créée.");setDateTitle("");setDateAt("");setDateEndAt("");setDateLocation("");load();}
   }
   async function createProposal(e:FormEvent){
-    e.preventDefault(); if(!supabase)return;setBusy(true);setNotice("");setError("");
-    const {error}=await supabase.from("gm_proposals").insert({gm_id:profile!.id,preferred_date:new Date(proposalDate).toISOString(),scenario_title:scenario,system_name:system||null,description:description||null,max_players:Number(capacity)});
-    setBusy(false);if(error)setError(error.message);else{setNotice("Proposition envoyée à l'administrateur.");setScenario("");setSystem("");setDescription("");}
+    e.preventDefault(); if(!supabase||!profile)return;
+    const plannedDate=dates.find(d=>d.id===proposalDate);
+    if(!plannedDate){setError("Sélectionne une date planifiée par l'administrateur.");return;}
+    setBusy(true);setNotice("");setError("");
+    const {error}=await supabase.from("gm_proposals").insert({gm_id:profile.id,preferred_date:plannedDate.starts_at,scenario_title:scenario,system_name:system||null,description:description||null,max_players:Number(capacity)});
+    setBusy(false);if(error)setError(error.message);else{setNotice("Proposition envoyée à l'administrateur.");setScenario("");setSystem("");setDescription("");setProposalDate("");}
   }
   async function register(tableId:string){
     if(!supabase||!profile)return;setBusy(true);setNotice("");setError("");
@@ -193,6 +198,8 @@ export default function EspacePage() {
     e.preventDefault();if(!supabase||!profile)return;setBusy(true);setNotice("");setError("");
     const prop=proposals.find(p=>p.id===tableProposal);
     if(!prop){setError("Sélectionne une proposition validée.");setBusy(false);return;}
+    const plannedDate=dates.find(d=>d.id===selectedDate);
+    if(!plannedDate || new Date(plannedDate.starts_at).getTime()!==new Date(prop.preferred_date).getTime()){setError("La date de la table doit correspondre à la date choisie par le MJ dans sa proposition.");setBusy(false);return;}
     const {error}=await supabase.from("game_tables").insert({game_date_id:selectedDate,proposal_id:prop.id,gm_id:prop.gm_id,scenario_title:prop.scenario_title,system_name:prop.system_name,capacity:Number(tableCapacity),status:"open"});
     setBusy(false);if(error)setError(error.message);else{setNotice("Table créée.");load();}
   }
@@ -219,9 +226,10 @@ export default function EspacePage() {
       <h2 className="section-title">Proposer une partie</h2>
       <form className="card form" onSubmit={createProposal}>
         <label>Nom du scénario<input required value={scenario} onChange={e=>setScenario(e.target.value)} placeholder="La crypte des brumes"/></label>
-        <div className="two-col"><label>Système de jeu<input value={system} onChange={e=>setSystem(e.target.value)} placeholder="D&D 5e, Cthulhu…"/></label><label>Date souhaitée<input lang="fr-FR" type="datetime-local" required value={proposalDate} onChange={e=>setProposalDate(e.target.value)}/></label></div>
+        <div className="two-col"><label>Système de jeu<input value={system} onChange={e=>setSystem(e.target.value)} placeholder="D&D 5e, Cthulhu…"/></label><label>Date planifiée<select required value={proposalDate} onChange={e=>setProposalDate(e.target.value)}><option value="">Choisir une date créée par l'administrateur</option>{dates.map(d=><option key={d.id} value={d.id}>{d.title} — {new Date(d.starts_at).toLocaleString("fr-FR")}{d.location?" · "+d.location:""}</option>)}</select></label></div>
         <div className="two-col"><label>Nombre maximum de joueurs<input type="number" min="1" max="12" required value={capacity} onChange={e=>setCapacity(e.target.value)}/></label><label>Description<textarea value={description} onChange={e=>setDescription(e.target.value)} placeholder="Pitch, ambiance, niveau requis…"/></label></div>
-        <button className="btn" disabled={busy}>Envoyer la proposition</button>
+        <button className="btn" disabled={busy||dates.length===0||!proposalDate}>Envoyer la proposition</button>
+        {dates.length===0&&<p className="muted">Aucune date future n'est planifiée pour le moment. Contacte l'administrateur pour qu'il en crée une.</p>}
       </form>
       <p className="muted">Tes propositions restent en attente jusqu'à validation par l'administrateur.</p>
       <h2 className="section-title">Joueurs de mes tables</h2>
