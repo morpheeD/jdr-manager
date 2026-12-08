@@ -12,6 +12,7 @@ export default function ConnexionPage() {
   const [displayName, setDisplayName] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -40,6 +41,22 @@ export default function ConnexionPage() {
     } finally { setBusy(false); }
   }
 
+  async function forgotPassword() {
+    setMessage("");
+    if (!supabase) { setMessage("Service d'authentification indisponible."); return; }
+    if (!email.trim()) { setMessage("Saisis ton adresse e-mail pour recevoir le lien de réinitialisation."); return; }
+    setResetBusy(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/invitation`,
+      });
+      if (error) throw error;
+      setMessage("Si un compte correspond à cette adresse, un e-mail de réinitialisation vient d'être envoyé. Vérifie aussi tes courriers indésirables.");
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Impossible d'envoyer le lien de réinitialisation.");
+    } finally { setResetBusy(false); }
+  }
+
   return <main className="shell auth-shell">
     <a className="brand" href="/">🎲 JDR <span>MANAGER</span></a>
     <section className="auth-card">
@@ -52,6 +69,7 @@ export default function ConnexionPage() {
         <label>Mot de passe<input required type="password" minLength={8} autoComplete={mode==="login"?"current-password":"new-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder="8 caractères minimum"/></label>
         <button className="btn" disabled={busy}>{busy ? "Patiente…" : mode==="login" ? "Se connecter" : "Créer mon compte"}</button>
       </form>
+      {mode==="login"&&<button type="button" className="text-button" disabled={resetBusy} onClick={forgotPassword}>{resetBusy?"Envoi…":"Mot de passe oublié ?"}</button>}
       {message && <div className="notice">{message}</div>}
       <p className="switch">{mode==="login" ? "Pas encore de compte ?" : "Déjà inscrit ?"} <button className="text-button" onClick={()=>{setMode(mode==="login"?"signup":"login");setMessage("");}}>{mode==="login"?"Créer un compte":"Se connecter"}</button></p>
       <a className="back-link" href="/">← Retour à l'accueil</a>
