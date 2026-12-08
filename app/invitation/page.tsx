@@ -8,6 +8,7 @@ export default function InvitationPage() {
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [valid, setValid] = useState(false);
+  const [recovery, setRecovery] = useState(false);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [message, setMessage] = useState("");
@@ -23,6 +24,8 @@ export default function InvitationPage() {
 
       try {
         const url = new URL(window.location.href);
+        const isRecovery = url.searchParams.get("flow") === "recovery";
+        if (active) setRecovery(isRecovery);
         const tokenHash = url.searchParams.get("token_hash");
         const type = url.searchParams.get("type");
         const code = url.searchParams.get("code");
@@ -47,7 +50,7 @@ export default function InvitationPage() {
         if (error) throw error;
         if (active) {
           setValid(!!session);
-          if (!session) setMessage("Le lien ne contient pas de session valide ou a expiré. Demande une nouvelle invitation à un administrateur.");
+          if (!session) setMessage("Le lien ne contient pas de session valide ou a expiré. Demande un nouveau lien à l'administrateur ou relance la réinitialisation.");
         }
       } catch (error) {
         if (active) {
@@ -85,9 +88,9 @@ export default function InvitationPage() {
     <main className="shell auth-shell">
       <a className="brand" href="/">🎲 JDR <span>MANAGER</span></a>
       <section className="auth-card">
-        <div className="eyebrow">Invitation</div>
-        <h1>Bienvenue dans l'aventure.</h1>
-        <p className="muted">Choisis ton mot de passe pour activer ton compte JDR Manager.</p>
+        <div className="eyebrow">{recovery?"Réinitialisation du mot de passe":"Invitation"}</div>
+        <h1>{recovery?"Choisis un nouveau mot de passe.":"Bienvenue dans l'aventure."}</h1>
+        <p className="muted">{recovery?"Définis un nouveau mot de passe pour retrouver l'accès à ton compte JDR Manager.":"Choisis ton mot de passe pour activer ton compte JDR Manager."}</p>
         {!ready ? <p className="muted">Vérification du lien…</p> : !valid ? (
           <div className="notice">{message || "Lien d'invitation invalide ou expiré."}</div>
         ) : (
@@ -99,7 +102,7 @@ export default function InvitationPage() {
               <label>Confirmer le mot de passe
                 <input type="password" minLength={8} required autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} />
               </label>
-              <button className="btn" type="submit" disabled={busy}>{busy ? "Activation en cours…" : "Activer mon compte"}</button>
+              <button className="btn" type="submit" disabled={busy}>{busy ? "Enregistrement…" : recovery ? "Enregistrer mon nouveau mot de passe" : "Activer mon compte"}</button>
             </form>
             {message && <div className="notice" role="status">{message}</div>}
           </>
