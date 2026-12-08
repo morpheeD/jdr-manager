@@ -172,7 +172,13 @@ export default function EspacePage() {
     setBusy(false);if(error)setError(error.message);else{setNotice("Proposition envoyée à l'administrateur.");setScenario("");setSystem("");setDescription("");setProposalDate("");}
   }
   async function register(tableId:string){
-    if(!supabase||!profile)return;setBusy(true);setNotice("");setError("");
+    if(!supabase||!profile)return;
+    const existing=registrations.find(r=>r.table_id===tableId&&r.status==="accepted");
+    if(existing){setError("Tu es déjà accepté à cette table.");return;}
+    setBusy(true);setNotice("");setError("");
+    const {data:alreadyAccepted,error:checkError}=await supabase.from("registrations").select("id").eq("table_id",tableId).eq("player_id",profile.id).eq("status","accepted").maybeSingle();
+    if(checkError){setBusy(false);setError(checkError.message);return;}
+    if(alreadyAccepted){setBusy(false);setError("Tu es déjà accepté à cette table.");await load();return;}
     const {error}=await supabase.from("registrations").insert({table_id:tableId,player_id:profile.id});
     setBusy(false);if(error)setError(error.message);else{setNotice("Demande d'inscription envoyée.");load();}
   }
@@ -225,7 +231,7 @@ export default function EspacePage() {
       <h2 className="section-title">Scénarios et tables ouvertes</h2>
       <div className="grid">
         {tables.length===0&&<div className="card"><p>Aucune table ouverte pour le moment. Reviens bientôt !</p></div>}
-        {tables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.game_dates?.title||"Date à confirmer"}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"}</p><p><b>Niveau :</b> {t.level==="beginner"?"Débutant":t.level==="first_experience"?"Une première expérience est souhaitée":"Expert"} · <b>Format :</b> {t.format==="campaign"?"Campagne":"One-shot"}{t.format==="campaign"&&t.expected_sessions?" · "+t.expected_sessions+" sessions prévues":""}</p><p>{t.description||"Aucune description supplémentaire."}</p><div className="card-meta"><span>{t.seats_remaining!==undefined?`${t.seats_remaining} place(s) restante(s) sur ${t.capacity}`:`Capacité : ${t.capacity} joueurs`}</span><span>{t.game_dates?.starts_at?new Date(t.game_dates.starts_at).toLocaleString("fr-FR"):"Date à confirmer"}</span></div><button className="btn" disabled={busy||t.status!=="open"||(t.seats_remaining!==undefined&&t.seats_remaining<=0)} onClick={()=>register(t.id)}>Demander une place</button></article>)}
+        {tables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.game_dates?.title||"Date à confirmer"}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"}</p><p><b>Niveau :</b> {t.level==="beginner"?"Débutant":t.level==="first_experience"?"Une première expérience est souhaitée":"Expert"} · <b>Format :</b> {t.format==="campaign"?"Campagne":"One-shot"}{t.format==="campaign"&&t.expected_sessions?" · "+t.expected_sessions+" sessions prévues":""}</p><p>{t.description||"Aucune description supplémentaire."}</p><div className="card-meta"><span>{t.seats_remaining!==undefined?`${t.seats_remaining} place(s) restante(s) sur ${t.capacity}`:`Capacité : ${t.capacity} joueurs`}</span><span>{t.game_dates?.starts_at?new Date(t.game_dates.starts_at).toLocaleString("fr-FR"):"Date à confirmer"}</span></div><button className="btn" disabled={busy||t.status!=="open"||(t.seats_remaining!==undefined&&t.seats_remaining<=0)||registrations.some(r=>r.table_id===t.id&&r.status==="accepted")} onClick={()=>register(t.id)}>{registrations.some(r=>r.table_id===t.id&&r.status==="accepted")?"Déjà accepté":"Demander une place"}</button></article>)}
       </div>
       <h2 className="section-title">Mes demandes</h2>
       <div className="card">{registrations.length===0?<p>Tu n'as pas encore de demande d'inscription.</p>:registrations.map(r=><div className="list-row" key={r.id}><div><b>{r.scenario_title||"Scénario indisponible"}</b><p>{r.game_date_title||"Date non précisée"}</p><p>{r.starts_at?new Date(r.starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}{r.location?" · "+r.location:" · Lieu à confirmer"}</p></div><span className="status">{r.status==="accepted"?"Acceptée":r.status==="pending"?"En attente":r.status==="rejected"?"Refusée":r.status}</span></div>)}</div>
@@ -325,7 +331,7 @@ export default function EspacePage() {
         </label>
         {overviewDate&&(()=>{
           const dayTables=tables.filter(t=>t.game_date_id===overviewDate);
-          return dayTables.length===0?<p>Aucune table créée pour cette date.</p>:<div className="grid">{dayTables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.status}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"} · {t.capacity} places</p><p>{t.gm?.display_name||"MJ"} · {t.format==="campaign"?"Campagne":"One-shot"} · {t.level==="beginner"?"Débutant":t.level==="first_experience"?"Une première expérience est souhaitée":"Expert"}</p></article>)}</div>;
+          return dayTables.length===0?<p>Aucune table créée pour cette date.</p>:<div className="grid">{dayTables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.status}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"} · {t.capacity} places</p><p>{t.gm?.display_name||"MJ"} · {t.format==="campaign"?"Campagne":"One-shot"} · {t.level==="beginner"?"Débutant":t.level==="first_experience"?"Une première expérience est souhaitée":"Expert"}</p><div className="table-roster"><b>Joueurs de cette table</b>{roster.filter(r=>r.table_id===t.id).length===0?<p className="muted">Aucune inscription pour le moment.</p>:roster.filter(r=>r.table_id===t.id).map(r=><div className="list-row" key={r.registration_id}><span>{r.player_name}</span><span className="status">{r.status==="accepted"?"Accepté":r.status==="requested"?"En attente":r.status==="rejected"?"Refusé":r.status==="waitlisted"?"Liste d'attente":r.status}</span></div>)}</div></article>)}</div>;
         })()}
       </div>
       <h2 className="section-title">Demandes et affectations des joueurs</h2>
