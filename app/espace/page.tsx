@@ -9,7 +9,7 @@ type GameDate = { id:string; title:string; starts_at:string; ends_at:string; loc
 type TableRow = { id:string; proposal_id?:string|null; game_date_id?:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; level:string; format:string; expected_sessions:number|null; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
 type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; level:string; format:string; expected_sessions:number|null; status:string; gm:{display_name:string}|null };
 type Registration = { id:string; status:string; requested_at:string; player_name?:string; table_name?:string; gm_name?:string; game_date?:string; table_id?:string; game_tables:{scenario_title:string;capacity:number;game_dates:{starts_at:string;title:string;location:string|null}|null}|null };
-type RosterEntry = { registration_id:string; table_id:string; scenario_title:string; player_name:string; status:string; requested_at:string; game_date:string };
+type RosterEntry = { registration_id:string; table_id:string; scenario_title:string; player_name:string; status:string; requested_at:string; game_date:string; game_starts_at:string; game_location:string|null };
 type HistoryEntry = { id:string; action:string; reason:string|null; occurred_at:string; player_name:string; scenario_title:string|null; date_title:string|null };
 
 export default function EspacePage() {
@@ -256,7 +256,7 @@ export default function EspacePage() {
       </form>
       <p className="muted">Tes propositions restent en attente jusqu'à validation par l'administrateur.</p>
       <h2 className="section-title">Joueurs de mes tables</h2>
-      <div className="card">{roster.length===0?<p>Aucun joueur inscrit sur tes tables pour le moment.</p>:roster.map(r=><div className="list-row" key={r.registration_id}><div><b>{r.player_name}</b><p>{r.scenario_title} · {r.game_date}</p></div><span className="status">{r.status}</span></div>)}</div>
+      <div className="card">{roster.length===0?<p>Aucun joueur inscrit sur tes tables pour le moment.</p>:roster.map(r=><div className="list-row" key={r.registration_id}><div><b>{r.player_name}</b><p>{r.scenario_title}</p><p>{r.game_date} · {r.game_starts_at?new Date(r.game_starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}{r.game_location?" · "+r.game_location:" · Lieu à confirmer"}</p></div><span className="status">{r.status==="accepted"?"Acceptée":r.status==="pending"?"En attente":r.status==="rejected"?"Refusée":r.status}</span></div>)}</div>
     </>}
 
     {profile.role==="admin"&&<>
