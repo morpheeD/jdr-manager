@@ -38,6 +38,9 @@ create table public.gm_proposals (
   description text,
   max_players integer not null check (max_players between 1 and 12),
   duration_minutes integer check (duration_minutes is null or duration_minutes > 0),
+  level text not null default 'beginner' check (level in ('beginner','first_experience','expert')),
+  format text not null default 'one_shot' check (format in ('one_shot','campaign')),
+  expected_sessions integer check ((format = 'one_shot' and expected_sessions is null) or (format = 'campaign' and expected_sessions between 2 and 100)),
   status public.proposal_status not null default 'pending',
   admin_comment text,
   reviewed_by uuid references public.profiles(id),
@@ -54,6 +57,9 @@ create table public.game_tables (
   system_name text,
   description text,
   capacity integer not null check (capacity between 1 and 12),
+  level text not null default 'beginner' check (level in ('beginner','first_experience','expert')),
+  format text not null default 'one_shot' check (format in ('one_shot','campaign')),
+  expected_sessions integer check ((format = 'one_shot' and expected_sessions is null) or (format = 'campaign' and expected_sessions between 2 and 100)),
   status public.session_status not null default 'open',
   created_at timestamptz not null default now()
 );
@@ -291,14 +297,17 @@ returns table (
   seats_remaining bigint,
   session_title text,
   starts_at timestamptz,
-  location text
+  location text,
+  level text,
+  format text,
+  expected_sessions integer
 )
 language sql stable security definer set search_path = public
-as $$
+as $
   select t.id, t.scenario_title, t.system_name, t.description, t.capacity,
     count(r.id) filter (where r.status = 'accepted') as seats_taken,
     greatest(t.capacity - count(r.id) filter (where r.status = 'accepted'), 0) as seats_remaining,
-    d.title, d.starts_at, d.location
+    d.title, d.starts_at, d.location, t.level, t.format, t.expected_sessions
   from public.game_tables t
   join public.game_dates d on d.id = t.game_date_id
   left join public.registrations r on r.table_id = t.id
