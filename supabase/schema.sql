@@ -20,11 +20,13 @@ create table public.game_dates (
   id uuid primary key default gen_random_uuid(),
   title text not null,
   starts_at timestamptz not null,
+  ends_at timestamptz not null,
   location text,
   notes text,
   status public.session_status not null default 'planning',
   created_by uuid references public.profiles(id),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint game_dates_end_after_start check (ends_at > starts_at)
 );
 
 create table public.gm_proposals (
