@@ -13,7 +13,7 @@ export default function Home() {
   return <main className="shell">
     <header className="top">
       <div className="brand">🎲 JDR <span>MANAGER</span></div>
-      <div className="pill">Version de démarrage · V1</div>
+      <div className="pill">Version de développement · V4</div>
     </header>
     <section className="hero">
       <div className="eyebrow">L'organisation de tes parties, simplement</div>
