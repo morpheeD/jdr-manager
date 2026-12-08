@@ -27,10 +27,6 @@ export default function EspacePage() {
   const [inviteName,setInviteName] = useState("");
   const [inviteEmail,setInviteEmail] = useState("");
   const [inviteRole,setInviteRole] = useState<"gm"|"admin"|"player">("gm");
-  const [users,setUsers] = useState<Profile[]>([]);
-  const [inviteName,setInviteName] = useState("");
-  const [inviteEmail,setInviteEmail] = useState("");
-  const [inviteRole,setInviteRole] = useState<"gm"|"admin"|"player">("gm");
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   const [notice,setNotice] = useState("");
@@ -135,28 +131,6 @@ export default function EspacePage() {
     const {error}=await supabase.from("profiles").update({role}).eq("id",userId);
     setBusy(false);
     if(error)setError(error.message);else{setNotice("Rôle mis à jour.");load();}
-  }
-  async function inviteUser(e:FormEvent){
-    e.preventDefault(); if(!supabase)return;
-    setBusy(true);setNotice("");setError("");
-    try {
-      const {data:{session}} = await supabase.auth.getSession();
-      if(!session?.access_token) throw new Error("Session expirée. Reconnecte-toi.");
-      const response = await fetch("https://vqzmzsmkzxfhrjmjvisj.supabase.co/functions/v1/admin-invite-user",{
-        method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${session.access_token}`},
-        body:JSON.stringify({email:inviteEmail.trim(),display_name:inviteName.trim(),role:inviteRole})
-      });
-      const result = await response.json();
-      if(!response.ok) throw new Error(result.error||"Impossible d'envoyer l'invitation.");
-      setNotice("Invitation envoyée à "+inviteEmail.trim()+".");
-      setInviteName("");setInviteEmail("");setInviteRole("gm");load();
-    } catch(err) { setError(err instanceof Error?err.message:"Erreur lors de l'invitation."); }
-    finally { setBusy(false); }
-  }
-  async function changeUserRole(userId:string,role:"player"|"gm"|"admin"){
-    if(!supabase)return;setBusy(true);setNotice("");setError("");
-    const {error}=await supabase.from("profiles").update({role}).eq("id",userId);
-    setBusy(false);if(error)setError(error.message);else{setNotice("Rôle mis à jour.");load();}
   }
   async function createDate(e:FormEvent){
     e.preventDefault(); if(!supabase||!profile)return;
