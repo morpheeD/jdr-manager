@@ -555,6 +555,6 @@ export default function EspacePage() {
         <button className="btn" onClick={()=>{setNotice("");setError("");}}>Fermer</button>
       </section>
     </div>}
-    <footer className="footer">JDR Manager · Les décisions d'affectation restent manuelles.</footer>
+    <footer className="footer">Place D Jeux By Fabulis · Les décisions d'affectation restent manuelles.</footer>
   </main>;
 }
