@@ -187,7 +187,7 @@ export default function EspacePage() {
       <form className="card form" onSubmit={createDate}>
         <label>Nom de l'événement<input required value={dateTitle} onChange={e=>setDateTitle(e.target.value)} placeholder="Soirée JDR de décembre"/></label>
         <div className="two-col"><label>Heure de début<input lang="fr-FR" type="datetime-local" required value={dateAt} onChange={e=>setDateAt(e.target.value)}/></label><label>Heure de fin<input lang="fr-FR" type="datetime-local" required min={dateAt || undefined} value={dateEndAt} onChange={e=>setDateEndAt(e.target.value)}/></label></div>
-        <label>Lieu<input value={dateLocation} onChange={e=>setDateLocation(e.target.value)} placeholder="Salle, adresse ou en ligne"/></label></div>
+        <label>Lieu<input value={dateLocation} onChange={e=>setDateLocation(e.target.value)} placeholder="Salle, adresse ou en ligne"/></label>
         <button className="btn" disabled={busy}>Créer la date</button>
       </form>
       <h2 className="section-title">Propositions des MJ</h2>
