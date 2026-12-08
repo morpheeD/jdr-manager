@@ -13,6 +13,8 @@ export default function InvitationPage() {
   const [confirm, setConfirm] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -50,6 +52,7 @@ export default function InvitationPage() {
         if (error) throw error;
         if (active) {
           setValid(!!session);
+          setEmail(session?.user?.email || "");
           if (!session) setMessage("Le lien ne contient pas de session valide ou a expiré. Demande un nouveau lien à l'administrateur ou relance la réinitialisation.");
         }
       } catch (error) {
@@ -96,11 +99,18 @@ export default function InvitationPage() {
         ) : (
           <>
             <form className="form" onSubmit={submit}>
+              <div className="muted" style={{padding:"10px 12px",borderRadius:10,background:"rgba(255,255,255,0.06)"}}>
+                <strong>Identifiant de connexion</strong><br />
+                <span>{email || "Adresse e-mail non disponible"}</span>
+              </div>
               <label>Nouveau mot de passe
-                <input type="password" minLength={8} required autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
+                <div style={{display:"flex",gap:8,alignItems:"center"}}>
+                  <input style={{flex:1,minWidth:0}} type={showPassword ? "text" : "password"} minLength={8} required autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
+                  <button className="btn" type="button" onClick={() => setShowPassword(v => !v)} aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}>{showPassword ? "Masquer" : "Afficher"}</button>
+                </div>
               </label>
               <label>Confirmer le mot de passe
-                <input type="password" minLength={8} required autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} />
+                <input type={showPassword ? "text" : "password"} minLength={8} required autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} />
               </label>
               <button className="btn" type="submit" disabled={busy}>{busy ? "Enregistrement…" : recovery ? "Enregistrer mon nouveau mot de passe" : "Activer mon compte"}</button>
             </form>
