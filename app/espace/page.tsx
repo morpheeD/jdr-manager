@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
 type Profile = { id:string; display_name:string; role:"player"|"gm"|"admin"; email:string|null };
-type GameDate = { id:string; title:string; starts_at:string; location:string|null };
+type GameDate = { id:string; title:string; starts_at:string; ends_at:string; location:string|null };
 type TableRow = { id:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
 type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; status:string; gm:{display_name:string}|null };
 type Registration = { id:string; status:string; requested_at:string; player_name?:string; table_name?:string; gm_name?:string; game_date?:string; table_id?:string; game_tables:{scenario_title:string;capacity:number;game_dates:{starts_at:string;title:string}|null}|null };
@@ -28,6 +28,7 @@ export default function EspacePage() {
   const [notice,setNotice] = useState("");
   const [dateTitle,setDateTitle] = useState("");
   const [dateAt,setDateAt] = useState("");
+  const [dateEndAt,setDateEndAt] = useState("");
   const [dateLocation,setDateLocation] = useState("");
   const [scenario,setScenario] = useState("");
   const [system,setSystem] = useState("");
@@ -60,7 +61,7 @@ export default function EspacePage() {
       setTables((t||[]) as unknown as TableRow[]);
     }
     if (p.role==="admin") {
-      const {data:ds} = await supabase.from("game_dates").select("id,title,starts_at,location").order("starts_at",{ascending:true});
+      const {data:ds} = await supabase.from("game_dates").select("id,title,starts_at,ends_at,location").order("starts_at",{ascending:true});
       setDates((ds||[]) as GameDate[]);
     }
     if (p.role==="admin") {
@@ -102,9 +103,11 @@ export default function EspacePage() {
 
   async function logout(){ if(supabase) await supabase.auth.signOut(); router.replace("/"); }
   async function createDate(e:FormEvent){
-    e.preventDefault(); if(!supabase||!profile)return; setBusy(true);setNotice("");setError("");
-    const {error}=await supabase.from("game_dates").insert({title:dateTitle,starts_at:new Date(dateAt).toISOString(),location:dateLocation||null,created_by:profile.id});
-    setBusy(false); if(error)setError(error.message);else{setNotice("Date créée.");setDateTitle("");setDateAt("");setDateLocation("");load();}
+    e.preventDefault(); if(!supabase||!profile)return;
+    if (!dateAt || !dateEndAt || new Date(dateEndAt) <= new Date(dateAt)) { setError("L’heure de fin doit être postérieure à l’heure de début."); return; }
+    setBusy(true);setNotice("");setError("");
+    const {error}=await supabase.from("game_dates").insert({title:dateTitle,starts_at:new Date(dateAt).toISOString(),ends_at:new Date(dateEndAt).toISOString(),location:dateLocation||null,created_by:profile.id});
+    setBusy(false); if(error)setError(error.message);else{setNotice("Date créée.");setDateTitle("");setDateAt("");setDateEndAt("");setDateLocation("");load();}
   }
   async function createProposal(e:FormEvent){
     e.preventDefault(); if(!supabase)return;setBusy(true);setNotice("");setError("");
@@ -183,7 +186,8 @@ export default function EspacePage() {
       <h2 className="section-title">Créer une date de jeu</h2>
       <form className="card form" onSubmit={createDate}>
         <label>Nom de l'événement<input required value={dateTitle} onChange={e=>setDateTitle(e.target.value)} placeholder="Soirée JDR de décembre"/></label>
-        <div className="two-col"><label>Date et heure<input lang="fr-FR" type="datetime-local" required value={dateAt} onChange={e=>setDateAt(e.target.value)}/></label><label>Lieu<input value={dateLocation} onChange={e=>setDateLocation(e.target.value)} placeholder="Salle, adresse ou en ligne"/></label></div>
+        <div className="two-col"><label>Heure de début<input lang="fr-FR" type="datetime-local" required value={dateAt} onChange={e=>setDateAt(e.target.value)}/></label><label>Heure de fin<input lang="fr-FR" type="datetime-local" required min={dateAt || undefined} value={dateEndAt} onChange={e=>setDateEndAt(e.target.value)}/></label></div>
+        <label>Lieu<input value={dateLocation} onChange={e=>setDateLocation(e.target.value)} placeholder="Salle, adresse ou en ligne"/></label></div>
         <button className="btn" disabled={busy}>Créer la date</button>
       </form>
       <h2 className="section-title">Propositions des MJ</h2>
@@ -245,7 +249,7 @@ export default function EspacePage() {
         </div>)}
       </div>
       <h2 className="section-title">Dates planifiées</h2>
-      <div className="card">{dates.length===0?<p>Aucune date créée.</p>:dates.map(d=><div className="list-row" key={d.id}><div><b>{d.title}</b><p>{new Date(d.starts_at).toLocaleString("fr-FR")} · {d.location||"Lieu à préciser"}</p></div></div>)}</div>
+      <div className="card">{dates.length===0?<p>Aucune date créée.</p>:dates.map(d=><div className="list-row" key={d.id}><div><b>{d.title}</b><p>{new Date(d.starts_at).toLocaleString("fr-FR")} – {new Date(d.ends_at).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})} · {d.location||"Lieu à préciser"}</p></div></div>)}</div>
     </>}
     <footer className="footer">JDR Manager · Les décisions d'affectation restent manuelles.</footer>
   </main>;
