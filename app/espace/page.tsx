@@ -6,8 +6,8 @@ import { supabase } from "@/lib/supabase";
 
 type Profile = { id:string; display_name:string; role:"player"|"gm"|"admin"; email:string|null };
 type GameDate = { id:string; title:string; starts_at:string; ends_at:string; location:string|null; status?:string };
-type TableRow = { id:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
-type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; status:string; gm:{display_name:string}|null };
+type TableRow = { id:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; level:string; format:string; expected_sessions:number|null; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
+type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; level:string; format:string; expected_sessions:number|null; status:string; gm:{display_name:string}|null };
 type Registration = { id:string; status:string; requested_at:string; player_name?:string; table_name?:string; gm_name?:string; game_date?:string; table_id?:string; game_tables:{scenario_title:string;capacity:number;game_dates:{starts_at:string;title:string}|null}|null };
 type RosterEntry = { registration_id:string; table_id:string; scenario_title:string; player_name:string; status:string; requested_at:string; game_date:string };
 type HistoryEntry = { id:string; action:string; reason:string|null; occurred_at:string; player_name:string; scenario_title:string|null; date_title:string|null };
@@ -39,6 +39,9 @@ export default function EspacePage() {
   const [proposalDate,setProposalDate] = useState("");
   const [capacity,setCapacity] = useState("5");
   const [description,setDescription] = useState("");
+  const [level,setLevel] = useState<"beginner"|"first_experience"|"expert">("beginner");
+  const [format,setFormat] = useState<"one_shot"|"campaign">("one_shot");
+  const [expectedSessions,setExpectedSessions] = useState("6");
   const [selectedDate,setSelectedDate] = useState("");
   const [tableProposal,setTableProposal] = useState("");
   const [tableCapacity,setTableCapacity] = useState("5");
@@ -55,11 +58,12 @@ export default function EspacePage() {
       setTables((available||[]).map((row:any)=>({
         id:row.table_id, scenario_title:row.scenario_title, system_name:row.system_name,
         description:row.description, capacity:row.capacity, seats_remaining:Number(row.seats_remaining),
+        level:row.level, format:row.format, expected_sessions:row.expected_sessions,
         status:"open", game_dates:{title:row.session_title,starts_at:row.starts_at,location:row.location},
         gm:null
       })) as TableRow[]);
     } else {
-      let tableQuery = supabase.from("game_tables").select("id,scenario_title,system_name,description,capacity,status,game_dates(title,starts_at,location),gm:profiles!game_tables_gm_id_fkey(display_name)").in("status",["open","planning"]).order("created_at",{ascending:false});
+      let tableQuery = supabase.from("game_tables").select("id,scenario_title,system_name,description,capacity,status,level,format,expected_sessions,game_dates(title,starts_at,location),gm:profiles!game_tables_gm_id_fkey(display_name)").in("status",["open","planning"]).order("created_at",{ascending:false});
       if (p.role==="gm") tableQuery = tableQuery.eq("gm_id",user.id);
       const {data:t} = await tableQuery;
       setTables((t||[]) as unknown as TableRow[]);
@@ -73,7 +77,7 @@ export default function EspacePage() {
       setUsers((people||[]) as Profile[]);
     }
     if (p.role==="admin") {
-      const {data:pr} = await supabase.from("gm_proposals").select("id,gm_id,scenario_title,system_name,preferred_date,max_players,status,gm:profiles!gm_proposals_gm_id_fkey(display_name)").order("created_at",{ascending:false});
+      const {data:pr} = await supabase.from("gm_proposals").select("id,gm_id,scenario_title,system_name,preferred_date,max_players,level,format,expected_sessions,status,gm:profiles!gm_proposals_gm_id_fkey(display_name)").order("created_at",{ascending:false});
       setProposals((pr||[]) as unknown as Proposal[]);
     }
     if (p.role==="player") {
@@ -162,7 +166,8 @@ export default function EspacePage() {
     const plannedDate=dates.find(d=>d.id===proposalDate);
     if(!plannedDate){setError("Sélectionne une date planifiée par l'administrateur.");return;}
     setBusy(true);setNotice("");setError("");
-    const {error}=await supabase.from("gm_proposals").insert({gm_id:profile.id,preferred_date:plannedDate.starts_at,scenario_title:scenario,system_name:system||null,description:description||null,max_players:Number(capacity)});
+    if(format==="campaign" && (!Number.isInteger(Number(expectedSessions)) || Number(expectedSessions)<2 || Number(expectedSessions)>100)){setError("Indique un nombre de sessions compris entre 2 et 100 pour une campagne.");return;}
+    const {error}=await supabase.from("gm_proposals").insert({gm_id:profile.id,preferred_date:plannedDate.starts_at,scenario_title:scenario,system_name:system||null,description:description||null,max_players:Number(capacity),level,format,expected_sessions:format==="campaign"?Number(expectedSessions):null});
     setBusy(false);if(error)setError(error.message);else{setNotice("Proposition envoyée à l'administrateur.");setScenario("");setSystem("");setDescription("");setProposalDate("");}
   }
   async function register(tableId:string){
@@ -200,7 +205,7 @@ export default function EspacePage() {
     if(!prop){setError("Sélectionne une proposition validée.");setBusy(false);return;}
     const plannedDate=dates.find(d=>d.id===selectedDate);
     if(!plannedDate || new Date(plannedDate.starts_at).getTime()!==new Date(prop.preferred_date).getTime()){setError("La date de la table doit correspondre à la date choisie par le MJ dans sa proposition.");setBusy(false);return;}
-    const {error}=await supabase.from("game_tables").insert({game_date_id:selectedDate,proposal_id:prop.id,gm_id:prop.gm_id,scenario_title:prop.scenario_title,system_name:prop.system_name,capacity:Number(tableCapacity),status:"open"});
+    const {error}=await supabase.from("game_tables").insert({game_date_id:selectedDate,proposal_id:prop.id,gm_id:prop.gm_id,scenario_title:prop.scenario_title,system_name:prop.system_name,capacity:Number(tableCapacity),status:"open",level:prop.level,format:prop.format,expected_sessions:prop.expected_sessions});
     setBusy(false);if(error)setError(error.message);else{setNotice("Table créée.");load();}
   }
 
@@ -216,7 +221,7 @@ export default function EspacePage() {
       <h2 className="section-title">Scénarios et tables ouvertes</h2>
       <div className="grid">
         {tables.length===0&&<div className="card"><p>Aucune table ouverte pour le moment. Reviens bientôt !</p></div>}
-        {tables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.game_dates?.title||"Date à confirmer"}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"}</p><p>{t.description||"Aucune description supplémentaire."}</p><div className="card-meta"><span>{t.seats_remaining!==undefined?`${t.seats_remaining} place(s) restante(s) sur ${t.capacity}`:`Capacité : ${t.capacity} joueurs`}</span><span>{t.game_dates?.starts_at?new Date(t.game_dates.starts_at).toLocaleString("fr-FR"):"Date à confirmer"}</span></div><button className="btn" disabled={busy||t.status!=="open"||(t.seats_remaining!==undefined&&t.seats_remaining<=0)} onClick={()=>register(t.id)}>Demander une place</button></article>)}
+        {tables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.game_dates?.title||"Date à confirmer"}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"}</p><p><b>Niveau :</b> {t.level==="beginner"?"Débutant":t.level==="first_experience"?"Une première expérience est souhaitée":"Expert"} · <b>Format :</b> {t.format==="campaign"?"Campagne":"One-shot"}{t.format==="campaign"&&t.expected_sessions?" · "+t.expected_sessions+" sessions prévues":""}</p><p>{t.description||"Aucune description supplémentaire."}</p><div className="card-meta"><span>{t.seats_remaining!==undefined?`${t.seats_remaining} place(s) restante(s) sur ${t.capacity}`:`Capacité : ${t.capacity} joueurs`}</span><span>{t.game_dates?.starts_at?new Date(t.game_dates.starts_at).toLocaleString("fr-FR"):"Date à confirmer"}</span></div><button className="btn" disabled={busy||t.status!=="open"||(t.seats_remaining!==undefined&&t.seats_remaining<=0)} onClick={()=>register(t.id)}>Demander une place</button></article>)}
       </div>
       <h2 className="section-title">Mes demandes</h2>
       <div className="card">{registrations.length===0?<p>Tu n'as pas encore de demande d'inscription.</p>:registrations.map(r=><div className="list-row" key={r.id}><div><b>{r.game_tables?.scenario_title||"Table"}</b><p>{r.game_tables?.game_dates?.title||""}</p></div><span className="status">{r.status}</span></div>)}</div>
@@ -227,7 +232,7 @@ export default function EspacePage() {
       <form className="card form" onSubmit={createProposal}>
         <label>Nom du scénario<input required value={scenario} onChange={e=>setScenario(e.target.value)} placeholder="La crypte des brumes"/></label>
         <div className="two-col"><label>Système de jeu<input value={system} onChange={e=>setSystem(e.target.value)} placeholder="D&D 5e, Cthulhu…"/></label><label>Date planifiée<select required value={proposalDate} onChange={e=>setProposalDate(e.target.value)}><option value="">Choisir une date créée par l'administrateur</option>{dates.map(d=><option key={d.id} value={d.id}>{d.title} — {new Date(d.starts_at).toLocaleString("fr-FR")}{d.location?" · "+d.location:""}</option>)}</select></label></div>
-        <div className="two-col"><label>Nombre maximum de joueurs<input type="number" min="1" max="12" required value={capacity} onChange={e=>setCapacity(e.target.value)}/></label><label>Description<textarea value={description} onChange={e=>setDescription(e.target.value)} placeholder="Pitch, ambiance, niveau requis…"/></label></div>
+        <div className="two-col"><label>Nombre maximum de joueurs<input type="number" min="1" max="12" required value={capacity} onChange={e=>setCapacity(e.target.value)}/></label><label>Niveau recommandé</label><div className="actions">{[{value:"beginner",label:"Débutant"},{value:"first_experience",label:"Une première expérience est souhaitée"},{value:"expert",label:"Expert"}].map(o=><button key={o.value} type="button" className={level===o.value?"btn small":"btn secondary small"} aria-pressed={level===o.value} onClick={()=>setLevel(o.value as typeof level)}>{o.label}</button>)}</div><label>Format de la partie</label><div className="actions"><button type="button" className={format==="one_shot"?"btn small":"btn secondary small"} aria-pressed={format==="one_shot"} onClick={()=>setFormat("one_shot")}>One-shot</button><button type="button" className={format==="campaign"?"btn small":"btn secondary small"} aria-pressed={format==="campaign"} onClick={()=>setFormat("campaign")}>Campagne</button></div>{format==="campaign"&&<label>Nombre de sessions attendues<input type="number" min="2" max="100" required value={expectedSessions} onChange={e=>setExpectedSessions(e.target.value)}/></label>}<label>Description<textarea value={description} onChange={e=>setDescription(e.target.value)} placeholder="Pitch, ambiance, niveau requis…"/></label></div>
         <button className="btn" disabled={busy||dates.length===0||!proposalDate}>Envoyer la proposition</button>
         {dates.length===0&&<p className="muted">Aucune date future n'est planifiée pour le moment. Contacte l'administrateur pour qu'il en crée une.</p>}
       </form>
@@ -266,7 +271,7 @@ export default function EspacePage() {
       <h2 className="section-title">Propositions des MJ</h2>
       <div className="grid">
         {proposals.length===0&&<div className="card"><p>Aucune proposition reçue.</p></div>}
-        {proposals.map(p=><article className="card" key={p.id}><div className="eyebrow">{p.status}</div><h3>{p.scenario_title}</h3><p>{p.system_name||"Système non précisé"} · MJ : {p.gm?.display_name||"MJ"}</p><p>{new Date(p.preferred_date).toLocaleString("fr-FR")} · {p.max_players} places max.</p>{p.status==="pending"&&<div className="actions"><button className="btn" onClick={()=>reviewProposal(p.id,"approved")}>Valider</button><button className="btn secondary" onClick={()=>reviewProposal(p.id,"rejected")}>Refuser</button></div>}</article>)}
+        {proposals.map(p=><article className="card" key={p.id}><div className="eyebrow">{p.status}</div><h3>{p.scenario_title}</h3><p>{p.system_name||"Système non précisé"} · MJ : {p.gm?.display_name||"MJ"}</p><p>{new Date(p.preferred_date).toLocaleString("fr-FR")} · {p.max_players} places max.</p><p><b>Niveau :</b> {p.level==="beginner"?"Débutant":p.level==="first_experience"?"Une première expérience est souhaitée":"Expert"} · <b>Format :</b> {p.format==="campaign"?"Campagne":"One-shot"}{p.format==="campaign"&&p.expected_sessions?" · "+p.expected_sessions+" sessions prévues":""}</p>{p.status==="pending"&&<div className="actions"><button className="btn" onClick={()=>reviewProposal(p.id,"approved")}>Valider</button><button className="btn secondary" onClick={()=>reviewProposal(p.id,"rejected")}>Refuser</button></div>}</article>)}
       </div>
       <h2 className="section-title">Créer une table à partir d'une proposition validée</h2>
       <form className="card form" onSubmit={createTable}>
