@@ -44,7 +44,6 @@ export default function EspacePage() {
   const [expectedSessions,setExpectedSessions] = useState("6");
   const [selectedDate,setSelectedDate] = useState("");
   const [tableProposal,setTableProposal] = useState("");
-  const [tableCapacity,setTableCapacity] = useState("5");
 
   const load = useCallback(async () => {
     if (!supabase) { setError("Supabase n'est pas configuré. Ajoute les clés dans .env.local."); return; }
@@ -205,7 +204,7 @@ export default function EspacePage() {
     if(!prop){setError("Sélectionne une proposition validée.");setBusy(false);return;}
     const plannedDate=dates.find(d=>d.id===selectedDate);
     if(!plannedDate || new Date(plannedDate.starts_at).getTime()!==new Date(prop.preferred_date).getTime()){setError("La date de la table doit correspondre à la date choisie par le MJ dans sa proposition.");setBusy(false);return;}
-    const {error}=await supabase.from("game_tables").insert({game_date_id:selectedDate,proposal_id:prop.id,gm_id:prop.gm_id,scenario_title:prop.scenario_title,system_name:prop.system_name,capacity:Number(tableCapacity),status:"open",level:prop.level,format:prop.format,expected_sessions:prop.expected_sessions});
+    const {error}=await supabase.from("game_tables").insert({game_date_id:selectedDate,proposal_id:prop.id,gm_id:prop.gm_id,scenario_title:prop.scenario_title,system_name:prop.system_name,capacity:prop.max_players,status:"open",level:prop.level,format:prop.format,expected_sessions:prop.expected_sessions});
     setBusy(false);if(error)setError(error.message);else{setNotice("Table créée.");load();}
   }
 
@@ -303,7 +302,11 @@ export default function EspacePage() {
               {dates.map(d=><option key={d.id} value={d.id}>{d.title} — {new Date(d.starts_at).toLocaleString("fr-FR")}</option>)}
             </select>
           </label>
-          <label>Capacité de la table<input type="number" min="1" max="12" required value={tableCapacity} onChange={e=>setTableCapacity(e.target.value)}/></label>
+          <div className="field-summary">
+            <span className="field-label">Capacité de la table</span>
+            <strong>{proposals.find(p=>p.id===tableProposal)?.max_players ?? "—"} joueurs</strong>
+            <p className="muted">Reprise automatiquement de la capacité indiquée par le MJ dans sa proposition.</p>
+          </div>
         </div>
         <button className="btn" disabled={busy}>Créer la table et ouvrir les inscriptions</button>
       </form>
