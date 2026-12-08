@@ -27,6 +27,10 @@ export default function EspacePage() {
   const [inviteName,setInviteName] = useState("");
   const [inviteEmail,setInviteEmail] = useState("");
   const [inviteRole,setInviteRole] = useState<"gm"|"admin"|"player">("gm");
+  const [users,setUsers] = useState<Profile[]>([]);
+  const [inviteName,setInviteName] = useState("");
+  const [inviteEmail,setInviteEmail] = useState("");
+  const [inviteRole,setInviteRole] = useState<"gm"|"admin"|"player">("gm");
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   const [notice,setNotice] = useState("");
@@ -132,6 +136,28 @@ export default function EspacePage() {
     setBusy(false);
     if(error)setError(error.message);else{setNotice("Rôle mis à jour.");load();}
   }
+  async function inviteUser(e:FormEvent){
+    e.preventDefault(); if(!supabase)return;
+    setBusy(true);setNotice("");setError("");
+    try {
+      const {data:{session}} = await supabase.auth.getSession();
+      if(!session?.access_token) throw new Error("Session expirée. Reconnecte-toi.");
+      const response = await fetch("https://vqzmzsmkzxfhrjmjvisj.supabase.co/functions/v1/admin-invite-user",{
+        method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${session.access_token}`},
+        body:JSON.stringify({email:inviteEmail.trim(),display_name:inviteName.trim(),role:inviteRole})
+      });
+      const result = await response.json();
+      if(!response.ok) throw new Error(result.error||"Impossible d'envoyer l'invitation.");
+      setNotice("Invitation envoyée à "+inviteEmail.trim()+".");
+      setInviteName("");setInviteEmail("");setInviteRole("gm");load();
+    } catch(err) { setError(err instanceof Error?err.message:"Erreur lors de l'invitation."); }
+    finally { setBusy(false); }
+  }
+  async function changeUserRole(userId:string,role:"player"|"gm"|"admin"){
+    if(!supabase)return;setBusy(true);setNotice("");setError("");
+    const {error}=await supabase.from("profiles").update({role}).eq("id",userId);
+    setBusy(false);if(error)setError(error.message);else{setNotice("Rôle mis à jour.");load();}
+  }
   async function createDate(e:FormEvent){
     e.preventDefault(); if(!supabase||!profile)return;
     if (!dateAt || !dateEndAt || new Date(dateEndAt) <= new Date(dateAt)) { setError("L’heure de fin doit être postérieure à l’heure de début."); return; }
@@ -213,6 +239,25 @@ export default function EspacePage() {
     </>}
 
     {profile.role==="admin"&&<>
+      <h2 className="section-title">Gestion des utilisateurs</h2>
+      <form className="card form" onSubmit={inviteUser}>
+        <p className="muted">Envoie une invitation sécurisée. La personne choisira elle-même son mot de passe.</p>
+        <div className="two-col">
+          <label>Nom affiché<input required minLength={2} maxLength={60} value={inviteName} onChange={e=>setInviteName(e.target.value)} placeholder="Prénom ou pseudonyme"/></label>
+          <label>Adresse e-mail<input required type="email" value={inviteEmail} onChange={e=>setInviteEmail(e.target.value)} placeholder="personne@exemple.fr"/></label>
+        </div>
+        <label>Rôle à attribuer<select value={inviteRole} onChange={e=>setInviteRole(e.target.value as "gm"|"admin"|"player")}>
+          <option value="gm">Maître du jeu</option><option value="admin">Administrateur</option><option value="player">Joueur</option>
+        </select></label>
+        <button className="btn" disabled={busy||!inviteName.trim()||!inviteEmail.trim()}>Envoyer l'invitation</button>
+      </form>
+      <div className="card"><h3>Comptes existants</h3>
+        {users.map(u=><div className="list-row" key={u.id}><div><b>{u.display_name}</b><p>{u.email||"E-mail non renseigné"}</p></div>
+          <select aria-label={"Rôle de "+u.display_name} value={u.role} disabled={busy||u.id===profile.id} onChange={e=>changeUserRole(u.id,e.target.value as "player"|"gm"|"admin")}>
+            <option value="player">Joueur</option><option value="gm">MJ</option><option value="admin">Admin</option>
+          </select></div>)}
+        <p className="muted">Ton propre rôle est verrouillé ici pour éviter de perdre l'accès administrateur par erreur.</p>
+      </div>
       <h2 className="section-title">Créer une date de jeu</h2>
       <form className="card form" onSubmit={createDate}>
         <label>Nom de l'événement<input required value={dateTitle} onChange={e=>setDateTitle(e.target.value)} placeholder="Soirée JDR de décembre"/></label>
