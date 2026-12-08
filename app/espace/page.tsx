@@ -491,7 +491,6 @@ export default function EspacePage() {
           const uniqueEvents=(action:string)=>{const seen=new Set<string>();return playerEvents.filter(h=>h.action===action&&h.registration_id&&!seen.has(h.registration_id)&&!!seen.add(h.registration_id));};
           const acceptedEvents=uniqueEvents("accepted");
           const attendedEvents=uniqueEvents("attended");
-          const noShowEvents=uniqueEvents("no_show");
           const rejectedEvents=uniqueEvents("rejected");
           const latest=(items:HistoryEntry[])=>[...items].sort((a,b)=>new Date(b.game_starts_at||b.occurred_at).getTime()-new Date(a.game_starts_at||a.occurred_at).getTime())[0];
           const lastAccepted=latest(acceptedEvents);
@@ -502,7 +501,6 @@ export default function EspacePage() {
             <div className="grid">
               <div className="field-summary"><span className="field-label">Places acceptées</span><strong>{acceptedEvents.length}</strong></div>
               <div className="field-summary"><span className="field-label">Parties réellement jouées</span><strong>{attendedEvents.length}</strong></div>
-              <div className="field-summary"><span className="field-label">Absences</span><strong>{noShowEvents.length}</strong></div>
               <div className="field-summary"><span className="field-label">Refus</span><strong>{rejectedEvents.length}</strong></div>
             </div>
             <div className="list-row"><div><b>Dernière place acceptée</b><p>{lastAccepted?((lastAccepted.date_title||"Date inconnue")+" · "+(lastAccepted.scenario_title||"Table")+" · "+new Date(lastAccepted.game_starts_at||lastAccepted.occurred_at).toLocaleDateString("fr-FR")):"Aucune place acceptée enregistrée"}</p></div></div>
