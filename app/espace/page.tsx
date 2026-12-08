@@ -169,7 +169,7 @@ export default function EspacePage() {
     setBusy(true);setNotice("");setError("");
     if(format==="campaign" && (!Number.isInteger(Number(expectedSessions)) || Number(expectedSessions)<2 || Number(expectedSessions)>100)){setError("Indique un nombre de sessions compris entre 2 et 100 pour une campagne.");return;}
     const {error}=await supabase.from("gm_proposals").insert({gm_id:profile.id,preferred_date:plannedDate.starts_at,scenario_title:scenario,system_name:system||null,description:description||null,max_players:Number(capacity),level,format,expected_sessions:format==="campaign"?Number(expectedSessions):null});
-    setBusy(false);if(error)setError(error.message);else{setNotice("Proposition envoyée à l'administrateur.");setScenario("");setSystem("");setDescription("");setProposalDate("");}
+    setBusy(false);if(error)setError(error.message);else{setNotice(profile.role==="admin"?"Ta proposition est enregistrée. Tu peux la valider dans « Propositions des MJ ».":"Proposition envoyée à l'administrateur.");setScenario("");setSystem("");setDescription("");setProposalDate("");}
   }
   async function register(tableId:string){
     if(!supabase||!profile)return;
