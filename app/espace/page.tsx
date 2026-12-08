@@ -104,7 +104,7 @@ export default function EspacePage() {
   async function createDate(e:FormEvent){
     e.preventDefault(); if(!supabase||!profile)return; setBusy(true);setNotice("");setError("");
     const {error}=await supabase.from("game_dates").insert({title:dateTitle,starts_at:new Date(dateAt).toISOString(),location:dateLocation||null,created_by:profile.id});
-    setBusy(false); if(error)setError(error.message);else{setNotice("Date créée.");setDateTitle("");setDateAt("");setDateLocation("");}
+    setBusy(false); if(error)setError(error.message);else{setNotice("Date créée.");setDateTitle("");setDateAt("");setDateLocation("");load();}
   }
   async function createProposal(e:FormEvent){
     e.preventDefault(); if(!supabase)return;setBusy(true);setNotice("");setError("");
