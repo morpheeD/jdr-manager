@@ -152,6 +152,31 @@ create policy "proposals read owner or admin" on public.gm_proposals for select
 using (gm_id = auth.uid() or public.is_admin());
 create policy "gm create own proposals" on public.gm_proposals for insert
 with check (gm_id = auth.uid() and public.current_role() = 'gm');
+
+-- Les MJ ne peuvent proposer une partie que sur une date future
+-- planifiée par un administrateur (statut planning ou open).
+create or replace function public.validate_gm_proposal_date()
+returns trigger
+language plpgsql
+set search_path = public
+as $
+begin
+  if not exists (
+    select 1
+    from public.game_dates d
+    where d.starts_at = new.preferred_date
+      and d.status in ('planning', 'open')
+      and d.starts_at >= now()
+  ) then
+    raise exception 'Un MJ ne peut proposer une partie que sur une date future planifiée par un administrateur';
+  end if;
+  return new;
+end;
+$;
+
+create trigger gm_proposal_date_must_be_planned
+before insert or update of preferred_date on public.gm_proposals
+for each row execute function public.validate_gm_proposal_date();
 create policy "admin review proposals" on public.gm_proposals for update
 using (public.is_admin()) with check (public.is_admin());
 
