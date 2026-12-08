@@ -109,22 +109,38 @@ export default function EspacePage() {
 
   async function logout(){ if(supabase) await supabase.auth.signOut(); router.replace("/"); }
   async function inviteUser(e:FormEvent){
-    e.preventDefault(); if(!supabase)return;
-    setBusy(true);setNotice("");setError("");
+    e.preventDefault();
+    if(!supabase || busy) return;
+    setBusy(true); setNotice(""); setError("");
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 20000);
     try {
-      const {data:{session}} = await supabase.auth.getSession();
+      const {data:{session},error:sessionError} = await supabase.auth.getSession();
+      if(sessionError) throw sessionError;
       if(!session?.access_token) throw new Error("Session expirée. Reconnecte-toi.");
       const response = await fetch("https://vqzmzsmkzxfhrjmjvisj.supabase.co/functions/v1/admin-invite-user",{
         method:"POST",
         headers:{"Content-Type":"application/json","Authorization":`Bearer ${session.access_token}`},
-        body:JSON.stringify({email:inviteEmail.trim(),display_name:inviteName.trim(),role:inviteRole})
+        body:JSON.stringify({email:inviteEmail.trim(),display_name:inviteName.trim(),role:inviteRole}),
+        signal:controller.signal
       });
-      const result = await response.json();
-      if(!response.ok) throw new Error(result.error||"Impossible d'envoyer l'invitation.");
-      setNotice("Invitation envoyée à "+inviteEmail.trim()+".");
-      setInviteName("");setInviteEmail("");setInviteRole("gm");load();
-    } catch(err) { setError(err instanceof Error?err.message:"Erreur lors de l'invitation."); }
-    finally { setBusy(false); }
+      const responseText = await response.text();
+      let result:any = {};
+      try { result = responseText ? JSON.parse(responseText) : {}; } catch { throw new Error("Réponse inattendue du service d'invitation. Vérifie si le mail a été reçu avant de réessayer."); }
+      if(!response.ok) throw new Error(result.error||`Erreur lors de l'envoi (HTTP ${response.status}).`);
+      setNotice("Invitation envoyée à "+inviteEmail.trim()+". Le destinataire doit ouvrir le lien reçu pour choisir son mot de passe.");
+      setInviteName(""); setInviteEmail(""); setInviteRole("gm");
+      void load();
+    } catch(err) {
+      if(err instanceof Error && err.name==="AbortError") {
+        setError("Le service met trop de temps à répondre. L'e-mail a peut-être déjà été envoyé : vérifie la boîte du destinataire avant de renvoyer l'invitation.");
+      } else {
+        setError(err instanceof Error?err.message:"Erreur lors de l'invitation.");
+      }
+    } finally {
+      window.clearTimeout(timeout);
+      setBusy(false);
+    }
   }
   async function changeUserRole(userId:string,role:"player"|"gm"|"admin"){
     if(!supabase)return;setBusy(true);setNotice("");setError("");
