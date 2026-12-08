@@ -6,7 +6,7 @@ import { supabase } from "@/lib/supabase";
 
 type Profile = { id:string; display_name:string; role:"player"|"gm"|"admin"; email:string|null; is_locked:boolean };
 type GameDate = { id:string; title:string; starts_at:string; ends_at:string; location:string|null; status?:string };
-type TableRow = { id:string; proposal_id?:string|null; game_date_id?:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; level:string; format:string; expected_sessions:number|null; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
+type TableRow = { id:string; gm_id?:string; proposal_id?:string|null; game_date_id?:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; level:string; format:string; expected_sessions:number|null; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
 type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; level:string; format:string; expected_sessions:number|null; status:string; gm:{display_name:string}|null };
 type Registration = { id:string; status:string; requested_at:string; player_name?:string; table_name?:string; gm_name?:string; game_date?:string; table_id?:string; scenario_title?:string|null; game_date_title?:string|null; starts_at?:string|null; location?:string|null; game_tables?:{scenario_title:string;capacity:number;game_dates:{starts_at:string;title:string;location:string|null}|null}|null };
 type RosterEntry = { registration_id:string; table_id:string; scenario_title:string; player_name:string; status:string; requested_at:string; game_date:string; game_starts_at:string; game_location:string|null };
@@ -64,7 +64,7 @@ export default function EspacePage() {
         gm:null
       })) as TableRow[]);
     } else {
-      let tableQuery = supabase.from("game_tables").select("id,proposal_id,game_date_id,scenario_title,system_name,description,capacity,status,level,format,expected_sessions,game_dates(title,starts_at,location),gm:profiles!game_tables_gm_id_fkey(display_name)").in("status",["open","planning"]).order("created_at",{ascending:false});
+      let tableQuery = supabase.from("game_tables").select("id,gm_id,proposal_id,game_date_id,scenario_title,system_name,description,capacity,status,level,format,expected_sessions,game_dates(title,starts_at,location),gm:profiles!game_tables_gm_id_fkey(display_name)").in("status",["open","planning"]).order("created_at",{ascending:false});
       if (p.role==="gm") tableQuery = tableQuery.eq("gm_id",user.id);
       const {data:t} = await tableQuery;
       setTables((t||[]) as unknown as TableRow[]);
@@ -76,12 +76,18 @@ export default function EspacePage() {
     if (p.role==="admin") {
       const {data:available,error:availableError} = await supabase.rpc("list_open_tables");
       if (availableError) setError("Impossible de charger les tables ouvertes : "+availableError.message);
-      setAvailableTables((available||[]).map((row:any)=>({
-        id:row.table_id, scenario_title:row.scenario_title, system_name:row.system_name,
-        description:row.description, capacity:row.capacity, seats_remaining:Number(row.seats_remaining),
-        level:row.level, format:row.format, expected_sessions:row.expected_sessions,
-        status:"open", game_dates:{title:row.session_title,starts_at:row.starts_at,location:row.location}, gm:null
-      })) as TableRow[]);
+      const datesWhereAdminIsGM = new Set((t||[])
+        .filter((table:any)=>table.gm_id===user.id)
+        .map((table:any)=>table.game_dates?.starts_at)
+        .filter(Boolean));
+      setAvailableTables((available||[])
+        .filter((row:any)=>!datesWhereAdminIsGM.has(row.starts_at))
+        .map((row:any)=>({
+          id:row.table_id, scenario_title:row.scenario_title, system_name:row.system_name,
+          description:row.description, capacity:row.capacity, seats_remaining:Number(row.seats_remaining),
+          level:row.level, format:row.format, expected_sessions:row.expected_sessions,
+          status:"open", game_dates:{title:row.session_title,starts_at:row.starts_at,location:row.location}, gm:null
+        })) as TableRow[]);
     }
     if (p.role==="admin") {
       const {data:people} = await supabase.from("profiles").select("id,display_name,role,email,is_locked").order("created_at",{ascending:false});
@@ -208,6 +214,12 @@ export default function EspacePage() {
     if(!supabase||!profile)return;
     const existing=registrations.find(r=>r.table_id===tableId&&r.status==="accepted");
     if(existing){setError("Tu es déjà accepté à cette table.");return;}
+    const targetTable=availableTables.find(t=>t.id===tableId) || tables.find(t=>t.id===tableId);
+    if(profile.role==="admin" && targetTable?.game_dates?.starts_at &&
+      tables.some(t=>t.gm_id===profile.id && t.game_dates?.starts_at===targetTable.game_dates?.starts_at)){
+      setError("Tu ne peux pas t'inscrire comme joueur à cette date : tu es déjà MJ d'une table.");
+      return;
+    }
     setBusy(true);setNotice("");setError("");
     const {data:alreadyAccepted,error:checkError}=await supabase.from("registrations").select("id").eq("table_id",tableId).eq("player_id",profile.id).eq("status","accepted").maybeSingle();
     if(checkError){setBusy(false);setError(checkError.message);return;}
