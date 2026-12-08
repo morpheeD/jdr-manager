@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
 type Profile = { id:string; display_name:string; role:"player"|"gm"|"admin"; email:string|null; is_locked:boolean };
-type GameDate = { id:string; title:string; starts_at:string; ends_at:string; location:string|null; status?:string };
+type GameDate = { id:string; title:string; starts_at:string; ends_at:string; location:string|null; referent:string|null; status?:string };
 type TableRow = { id:string; gm_id?:string; proposal_id?:string|null; game_date_id?:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; level:string; format:string; expected_sessions:number|null; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
 type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; level:string; format:string; expected_sessions:number|null; status:string; gm:{display_name:string}|null };
 type Registration = { id:string; player_id?:string; status:string; requested_at:string; player_name?:string; table_name?:string; gm_name?:string; game_date?:string; table_id?:string; scenario_title?:string|null; game_date_title?:string|null; starts_at?:string|null; location?:string|null; game_tables?:{scenario_title:string;capacity:number;game_dates:{starts_at:string;title:string;location:string|null}|null}|null };
@@ -36,6 +36,7 @@ export default function EspacePage() {
   const [dateAt,setDateAt] = useState("");
   const [dateEndAt,setDateEndAt] = useState("");
   const [dateLocation,setDateLocation] = useState("");
+  const [dateReferent,setDateReferent] = useState("");
   const [scenario,setScenario] = useState("");
   const [system,setSystem] = useState("");
   const [proposalDate,setProposalDate] = useState("");
@@ -71,7 +72,7 @@ export default function EspacePage() {
       setTables((t||[]) as unknown as TableRow[]);
     }
     if (p.role==="gm" || p.role==="admin") {
-      const {data:ds} = await supabase.from("game_dates").select("id,title,starts_at,ends_at,location,status").in("status",["planning","open"]).gte("starts_at",new Date().toISOString()).order("starts_at",{ascending:true});
+      const {data:ds} = await supabase.from("game_dates").select("id,title,starts_at,ends_at,location,referent,status").in("status",["planning","open"]).gte("starts_at",new Date().toISOString()).order("starts_at",{ascending:true});
       setDates((ds||[]) as GameDate[]);
     }
     if (p.role==="admin") {
@@ -206,8 +207,8 @@ export default function EspacePage() {
     e.preventDefault(); if(!supabase||!profile)return;
     if (!dateAt || !dateEndAt || new Date(dateEndAt) <= new Date(dateAt)) { setError("L’heure de fin doit être postérieure à l’heure de début."); return; }
     setBusy(true);setNotice("");setError("");
-    const {error}=await supabase.from("game_dates").insert({title:dateTitle,starts_at:new Date(dateAt).toISOString(),ends_at:new Date(dateEndAt).toISOString(),location:dateLocation||null,created_by:profile.id});
-    setBusy(false); if(error)setError(error.message);else{setNotice("Date créée.");setDateTitle("");setDateAt("");setDateEndAt("");setDateLocation("");load();}
+    const {error}=await supabase.from("game_dates").insert({title:dateTitle,starts_at:new Date(dateAt).toISOString(),ends_at:new Date(dateEndAt).toISOString(),location:dateLocation||null,referent:dateReferent.trim(),created_by:profile.id});
+    setBusy(false); if(error)setError(error.message);else{setNotice("Date créée.");setDateTitle("");setDateAt("");setDateEndAt("");setDateLocation("");setDateReferent("");load();}
   }
   async function createProposal(e:FormEvent){
     e.preventDefault(); if(!supabase||!profile)return;
@@ -407,7 +408,8 @@ export default function EspacePage() {
         <label>Nom de l'événement<input required value={dateTitle} onChange={e=>setDateTitle(e.target.value)} placeholder="Soirée JDR de décembre"/></label>
         <div className="two-col"><label>Heure de début<input lang="fr-FR" type="datetime-local" required value={dateAt} onChange={e=>setDateAt(e.target.value)}/></label><label>Heure de fin<input lang="fr-FR" type="datetime-local" required min={dateAt || undefined} value={dateEndAt} onChange={e=>setDateEndAt(e.target.value)}/></label></div>
         <label>Lieu<input value={dateLocation} onChange={e=>setDateLocation(e.target.value)} placeholder="Salle, adresse ou en ligne"/></label>
-        <button className="btn" disabled={busy}>Créer la date</button>
+        <label>Référent de l’association<input required maxLength={100} value={dateReferent} onChange={e=>setDateReferent(e.target.value)} placeholder="Nom et prénom du référent"/></label>
+        <button className="btn" disabled={busy||!dateReferent.trim()}>Créer la date</button>
       </form>
       <h2 id="admin-proposals" className="section-title">Propositions des MJ</h2>
       <div className="grid">
@@ -447,7 +449,7 @@ export default function EspacePage() {
         </label>
         {overviewDate&&(()=>{
           const dayTables=tables.filter(t=>t.game_date_id===overviewDate);
-          return dayTables.length===0?<p>Aucune table créée pour cette date.</p>:<div className="grid">{dayTables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.status}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"} · {t.capacity} places</p><p>{t.gm?.display_name||"MJ"} · {t.format==="campaign"?"Campagne":"One-shot"} · {t.level==="beginner"?"Débutant":t.level==="first_experience"?"Une première expérience est souhaitée":"Expert"}</p><div className="table-roster"><b>Joueurs de cette table</b>{roster.filter(r=>r.table_id===t.id).length===0?<p className="muted">Aucune inscription pour le moment.</p>:roster.filter(r=>r.table_id===t.id).map(r=><div className="list-row" key={r.registration_id}><span>{r.player_name}</span><span className="status">{r.status==="accepted"?"Accepté":r.status==="requested"?"En attente":r.status==="rejected"?"Refusé":r.status==="waitlisted"?"Liste d'attente":r.status}</span></div>)}</div></article>)}</div>;
+          return dayTables.length===0?<p>Aucune table créée pour cette date.</p>:<div className="grid">{dayTables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.status}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"} · {t.capacity} places</p><p>{t.gm?.display_name||"MJ"} · {t.format==="campaign"?"Campagne":"One-shot"} · {t.level==="beginner"?"Débutant":t.level==="first_experience"?"Une première expérience est souhaitée":"Expert"}</p><p><b>Référent de l’association :</b> {dates.find(d=>d.id===overviewDate)?.referent||"Non renseigné"}</p><div className="table-roster"><b>Joueurs de cette table</b>{roster.filter(r=>r.table_id===t.id).length===0?<p className="muted">Aucune inscription pour le moment.</p>:roster.filter(r=>r.table_id===t.id).map(r=><div className="list-row" key={r.registration_id}><span>{r.player_name}</span><span className="status">{r.status==="accepted"?"Accepté":r.status==="requested"?"En attente":r.status==="rejected"?"Refusé":r.status==="waitlisted"?"Liste d'attente":r.status}</span></div>)}</div></article>)}</div>;
         })()}
       </div>
       <h2 id="admin-registrations" className="section-title">Demandes et affectations des joueurs</h2>
