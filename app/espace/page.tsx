@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
-type Profile = { id:string; display_name:string; role:"player"|"gm"|"admin"; email:string|null };
+type Profile = { id:string; display_name:string; role:"player"|"gm"|"admin"; email:string|null; is_locked:boolean };
 type GameDate = { id:string; title:string; starts_at:string; ends_at:string; location:string|null; status?:string };
 type TableRow = { id:string; proposal_id?:string|null; game_date_id?:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; level:string; format:string; expected_sessions:number|null; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
 type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; level:string; format:string; expected_sessions:number|null; status:string; gm:{display_name:string}|null };
@@ -50,7 +50,7 @@ export default function EspacePage() {
     if (!supabase) { setError("Supabase n'est pas configuré. Ajoute les clés dans .env.local."); return; }
     const {data:{user},error:authError} = await supabase.auth.getUser();
     if (authError || !user) { router.replace("/connexion"); return; }
-    const {data:p,error:profileError} = await supabase.from("profiles").select("id,display_name,role,email").eq("id",user.id).single();
+    const {data:p,error:profileError} = await supabase.from("profiles").select("id,display_name,role,email,is_locked").eq("id",user.id).single();
     if (profileError) { setError("Profil introuvable. Vérifie que le schéma SQL a bien été appliqué."); return; }
     setProfile(p as Profile);
     if (p.role==="player") {
@@ -73,7 +73,7 @@ export default function EspacePage() {
       setDates((ds||[]) as GameDate[]);
     }
     if (p.role==="admin") {
-      const {data:people} = await supabase.from("profiles").select("id,display_name,role,email").order("created_at",{ascending:false});
+      const {data:people} = await supabase.from("profiles").select("id,display_name,role,email,is_locked").order("created_at",{ascending:false});
       setUsers((people||[]) as Profile[]);
     }
     if (p.role==="admin") {
@@ -154,6 +154,28 @@ export default function EspacePage() {
     const {error}=await supabase.from("profiles").update({role}).eq("id",userId);
     setBusy(false);
     if(error)setError(error.message);else{setNotice("Rôle mis à jour.");load();}
+  }
+  async function lockUser(userId:string,locked:boolean){
+    if(!supabase||busy)return;
+    const target=users.find(u=>u.id===userId);
+    if(!target)return;
+    if(locked&&!window.confirm("Verrouiller le compte de "+target.display_name+" ? Cette personne sera déconnectée et ne pourra plus se connecter."))return;
+    setBusy(true);setNotice("");setError("");
+    try{
+      const {data:{session},error:sessionError}=await supabase.auth.getSession();
+      if(sessionError)throw sessionError;
+      if(!session?.access_token)throw new Error("Session expirée. Reconnecte-toi.");
+      const response=await fetch("https://vqzmzsmkzxfhrjmjvisj.supabase.co/functions/v1/admin-lock-user",{
+        method:"POST",
+        headers:{"Content-Type":"application/json","Authorization":`Bearer ${session.access_token}`},
+        body:JSON.stringify({user_id:userId,locked})
+      });
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(result.error||"Impossible de modifier l'accès de cet utilisateur.");
+      setNotice(locked?"Le compte de "+target.display_name+" est verrouillé.":"Le compte de "+target.display_name+" est déverrouillé.");
+      await load();
+    }catch(err){setError(err instanceof Error?err.message:"Erreur lors du verrouillage du compte.");}
+    finally{setBusy(false);}
   }
   async function createDate(e:FormEvent){
     e.preventDefault(); if(!supabase||!profile)return;
@@ -322,11 +344,14 @@ export default function EspacePage() {
         <button className="btn" disabled={busy||!inviteName.trim()||!inviteEmail.trim()}>Envoyer l'invitation</button>
       </form>
       <div className="card"><h3>Comptes existants</h3>
-        {users.map(u=><div className="list-row" key={u.id}><div><b>{u.display_name}</b><p>{u.email||"E-mail non renseigné"}</p></div>
-          <select aria-label={"Rôle de "+u.display_name} value={u.role} disabled={busy||u.id===profile.id} onChange={e=>changeUserRole(u.id,e.target.value as "player"|"gm"|"admin")}>
-            <option value="player">Joueur</option><option value="gm">MJ</option><option value="admin">Admin</option>
-          </select></div>)}
-        <p className="muted">Ton propre rôle est verrouillé ici pour éviter de perdre l'accès administrateur par erreur.</p>
+        {users.map(u=><div className="list-row" key={u.id}><div><b>{u.display_name}</b><p>{u.email||"E-mail non renseigné"}</p><p className={u.is_locked?"user-lock-status is-locked":"user-lock-status"}>{u.is_locked?"Compte verrouillé":"Compte actif"}</p></div>
+          <div className="actions">
+            <select aria-label={"Rôle de "+u.display_name} value={u.role} disabled={busy||u.id===profile.id||u.is_locked} onChange={e=>changeUserRole(u.id,e.target.value as "player"|"gm"|"admin")}>
+              <option value="player">Joueur</option><option value="gm">MJ</option><option value="admin">Admin</option>
+            </select>
+            {u.id!==profile.id&&<button type="button" className={u.is_locked?"btn small":"btn secondary small"} disabled={busy} onClick={()=>lockUser(u.id,!u.is_locked)}>{u.is_locked?"Déverrouiller":"Verrouiller"}</button>}
+          </div></div>)}
+        <p className="muted">Tu ne peux pas verrouiller ton propre compte ni le dernier administrateur actif. Le verrouillage déconnecte l'utilisateur et bloque ses prochaines connexions.</p>
       </div>
       <h2 id="admin-dates" className="section-title">Créer une date de jeu</h2>
       <form className="card form" onSubmit={createDate}>
