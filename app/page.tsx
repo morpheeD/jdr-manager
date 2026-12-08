@@ -12,7 +12,7 @@ const features = [
 export default function Home() {
   return <main className="shell">
     <header className="top">
-      <div className="brand">🎲 JDR <span>MANAGER</span></div>
+      <div className="brand">🎲 Place D Jeux <span>By Fabulis</span></div>
       <div className="pill">Version de développement · V4</div>
     </header>
     <section className="hero">
@@ -39,6 +39,6 @@ export default function Home() {
       <div className="step"><b>04 · Affectation</b>L'administrateur compose les tables et consulte les suggestions de rotation.</div>
     </section>
     <div className="notice">Socle de développement : Next.js + Supabase (PostgreSQL et authentification). Avant toute mise en ligne, configure les variables Supabase et applique le schéma SQL fourni dans le dossier <b>supabase/</b>.</div>
-    <footer className="footer">JDR Manager · Projet privé de gestion de sessions de jeu de rôle</footer>
+    <footer className="footer">Place D Jeux By Fabulis · Gestion de sessions de jeu de rôle</footer>
   </main>;
 }
