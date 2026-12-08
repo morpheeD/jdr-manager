@@ -1,0 +1,252 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+
+type Profile = { id:string; display_name:string; role:"player"|"gm"|"admin"; email:string|null };
+type GameDate = { id:string; title:string; starts_at:string; location:string|null };
+type TableRow = { id:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
+type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; status:string; gm:{display_name:string}|null };
+type Registration = { id:string; status:string; requested_at:string; player_name?:string; table_name?:string; gm_name?:string; game_date?:string; table_id?:string; game_tables:{scenario_title:string;capacity:number;game_dates:{starts_at:string;title:string}|null}|null };
+type RosterEntry = { registration_id:string; table_id:string; scenario_title:string; player_name:string; status:string; requested_at:string; game_date:string };
+type HistoryEntry = { id:string; action:string; reason:string|null; occurred_at:string; player_name:string; scenario_title:string|null; date_title:string|null };
+
+export default function EspacePage() {
+  const router = useRouter();
+  const [profile,setProfile] = useState<Profile|null>(null);
+  const [tables,setTables] = useState<TableRow[]>([]);
+  const [dates,setDates] = useState<GameDate[]>([]);
+  const [proposals,setProposals] = useState<Proposal[]>([]);
+  const [registrations,setRegistrations] = useState<Registration[]>([]);
+  const [roster,setRoster] = useState<RosterEntry[]>([]);
+  const [rotation,setRotation] = useState<any[]>([]);
+  const [rotationTable,setRotationTable] = useState("");
+  const [history,setHistory] = useState<HistoryEntry[]>([]);
+  const [error,setError] = useState("");
+  const [busy,setBusy] = useState(false);
+  const [notice,setNotice] = useState("");
+  const [dateTitle,setDateTitle] = useState("");
+  const [dateAt,setDateAt] = useState("");
+  const [dateLocation,setDateLocation] = useState("");
+  const [scenario,setScenario] = useState("");
+  const [system,setSystem] = useState("");
+  const [proposalDate,setProposalDate] = useState("");
+  const [capacity,setCapacity] = useState("5");
+  const [description,setDescription] = useState("");
+  const [selectedDate,setSelectedDate] = useState("");
+  const [tableProposal,setTableProposal] = useState("");
+  const [tableCapacity,setTableCapacity] = useState("5");
+
+  const load = useCallback(async () => {
+    if (!supabase) { setError("Supabase n'est pas configuré. Ajoute les clés dans .env.local."); return; }
+    const {data:{user},error:authError} = await supabase.auth.getUser();
+    if (authError || !user) { router.replace("/connexion"); return; }
+    const {data:p,error:profileError} = await supabase.from("profiles").select("id,display_name,role,email").eq("id",user.id).single();
+    if (profileError) { setError("Profil introuvable. Vérifie que le schéma SQL a bien été appliqué."); return; }
+    setProfile(p as Profile);
+    if (p.role==="player") {
+      const {data:available} = await supabase.rpc("list_open_tables");
+      setTables((available||[]).map((row:any)=>({
+        id:row.table_id, scenario_title:row.scenario_title, system_name:row.system_name,
+        description:row.description, capacity:row.capacity, seats_remaining:Number(row.seats_remaining),
+        status:"open", game_dates:{title:row.session_title,starts_at:row.starts_at,location:row.location},
+        gm:null
+      })) as TableRow[]);
+    } else {
+      let tableQuery = supabase.from("game_tables").select("id,scenario_title,system_name,description,capacity,status,game_dates(title,starts_at,location),gm:profiles!game_tables_gm_id_fkey(display_name)").in("status",["open","planning"]).order("created_at",{ascending:false});
+      if (p.role==="gm") tableQuery = tableQuery.eq("gm_id",user.id);
+      const {data:t} = await tableQuery;
+      setTables((t||[]) as unknown as TableRow[]);
+    }
+    if (p.role==="admin") {
+      const {data:ds} = await supabase.from("game_dates").select("id,title,starts_at,location").order("starts_at",{ascending:true});
+      setDates((ds||[]) as GameDate[]);
+    }
+    if (p.role==="admin") {
+      const {data:pr} = await supabase.from("gm_proposals").select("id,gm_id,scenario_title,system_name,preferred_date,max_players,status,gm:profiles!gm_proposals_gm_id_fkey(display_name)").order("created_at",{ascending:false});
+      setProposals((pr||[]) as unknown as Proposal[]);
+    }
+    if (p.role==="player") {
+      const {data:r} = await supabase.from("registrations").select("id,status,requested_at,game_tables(scenario_title,capacity,game_dates(starts_at,title))").eq("player_id",user.id).order("requested_at",{ascending:false});
+      setRegistrations((r||[]) as unknown as Registration[]);
+    }
+    if (p.role==="gm" || p.role==="admin") {
+      const {data:privateRoster} = await supabase.rpc("list_private_roster");
+      setRoster((privateRoster||[]) as RosterEntry[]);
+    }
+    if (p.role==="admin") {
+      const {data:allRegs} = await supabase.from("registrations")
+        .select("id,table_id,status,requested_at,player_id,profiles!registrations_player_id_fkey(display_name),game_tables(scenario_title,game_dates(title,starts_at))")
+        .order("requested_at",{ascending:true});
+      setRegistrations((allRegs||[]).map((r:any)=>({
+        id:r.id, table_id:r.table_id, status:r.status, requested_at:r.requested_at,
+        player_name:r.profiles?.display_name || "Joueur",
+        table_name:r.game_tables?.scenario_title || "Table",
+        game_date:r.game_tables?.game_dates?.title || "",
+        game_tables:r.game_tables
+      })));
+      const {data:hist} = await supabase.from("assignment_history")
+        .select("id,action,reason,occurred_at,profiles!assignment_history_player_id_fkey(display_name),game_tables(scenario_title,game_dates(title))")
+        .order("occurred_at",{ascending:false}).limit(150);
+      setHistory((hist||[]).map((h:any)=>({
+        id:h.id, action:h.action, reason:h.reason, occurred_at:h.occurred_at,
+        player_name:h.profiles?.display_name||"Joueur",
+        scenario_title:h.game_tables?.scenario_title||null,
+        date_title:h.game_tables?.game_dates?.title||null
+      })));
+    }
+  },[router]);
+
+  useEffect(()=>{ load(); },[load]);
+
+  async function logout(){ if(supabase) await supabase.auth.signOut(); router.replace("/"); }
+  async function createDate(e:FormEvent){
+    e.preventDefault(); if(!supabase||!profile)return; setBusy(true);setNotice("");setError("");
+    const {error}=await supabase.from("game_dates").insert({title:dateTitle,starts_at:new Date(dateAt).toISOString(),location:dateLocation||null,created_by:profile.id});
+    setBusy(false); if(error)setError(error.message);else{setNotice("Date créée.");setDateTitle("");setDateAt("");setDateLocation("");}
+  }
+  async function createProposal(e:FormEvent){
+    e.preventDefault(); if(!supabase)return;setBusy(true);setNotice("");setError("");
+    const {error}=await supabase.from("gm_proposals").insert({gm_id:profile!.id,preferred_date:new Date(proposalDate).toISOString(),scenario_title:scenario,system_name:system||null,description:description||null,max_players:Number(capacity)});
+    setBusy(false);if(error)setError(error.message);else{setNotice("Proposition envoyée à l'administrateur.");setScenario("");setSystem("");setDescription("");}
+  }
+  async function register(tableId:string){
+    if(!supabase||!profile)return;setBusy(true);setNotice("");setError("");
+    const {error}=await supabase.from("registrations").insert({table_id:tableId,player_id:profile.id});
+    setBusy(false);if(error)setError(error.message);else{setNotice("Demande d'inscription envoyée.");load();}
+  }
+  async function decide(id:string,status:"accepted"|"rejected"|"waitlisted"){
+    if(!supabase||!profile)return;setBusy(true);setNotice("");setError("");
+    const {error}=await supabase.from("registrations").update({status,decided_by:profile.id,decided_at:new Date().toISOString()}).eq("id",id);
+    setBusy(false);if(error)setError(error.message);else{setNotice("Décision enregistrée.");load();}
+  }
+  async function reviewProposal(id:string,status:"approved"|"rejected"){
+    if(!supabase||!profile)return;setBusy(true);setNotice("");setError("");
+    const {error}=await supabase.from("gm_proposals").update({status,reviewed_by:profile.id,reviewed_at:new Date().toISOString()}).eq("id",id);
+    setBusy(false);if(error)setError(error.message);else{setNotice("Proposition mise à jour.");load();}
+  }
+  async function markAttendance(registrationId:string, action:"attended"|"no_show"){
+    if(!supabase)return;
+    setBusy(true);setError("");setNotice("");
+    const {error}=await supabase.rpc("admin_record_attendance",{target_registration_id:registrationId,attendance_action:action});
+    setBusy(false);
+    if(error)setError(error.message);else{setNotice(action==="attended"?"Présence enregistrée.":"Absence enregistrée.");load();}
+  }
+  async function loadRotation(tableId:string){
+    if(!supabase)return;
+    setRotationTable(tableId);
+    const {data,error}=await supabase.rpc("admin_rotation_suggestions",{target_table_id:tableId});
+    if(error){setError(error.message);return;}
+    setRotation(data||[]);
+  }
+  async function createTable(e:FormEvent){
+    e.preventDefault();if(!supabase||!profile)return;setBusy(true);setNotice("");setError("");
+    const prop=proposals.find(p=>p.id===tableProposal);
+    if(!prop){setError("Sélectionne une proposition validée.");setBusy(false);return;}
+    const {error}=await supabase.from("game_tables").insert({game_date_id:selectedDate,proposal_id:prop.id,gm_id:prop.gm_id,scenario_title:prop.scenario_title,system_name:prop.system_name,capacity:Number(tableCapacity),status:"open"});
+    setBusy(false);if(error)setError(error.message);else{setNotice("Table créée.");load();}
+  }
+
+  if(error && !profile) return <main className="shell"><a className="brand" href="/">🎲 JDR <span>MANAGER</span></a><div className="notice">{error}</div><a href="/connexion" className="btn">Se connecter</a></main>;
+  if(!profile) return <main className="shell"><p className="muted">Chargement de ton espace…</p></main>;
+
+  return <main className="shell">
+    <header className="top"><a className="brand" href="/">🎲 JDR <span>MANAGER</span></a><div className="top-actions"><span className="pill">{profile.role==="admin"?"Administrateur":profile.role==="gm"?"Maître du jeu":"Joueur"} · {profile.display_name}</span><button className="btn secondary small" onClick={logout}>Déconnexion</button></div></header>
+    <div className="dashboard-head"><div><div className="eyebrow">Espace personnel</div><h1>Bienvenue, {profile.display_name}</h1><p className="muted">Voici les sessions et les actions disponibles selon ton rôle.</p></div></div>
+    {notice&&<div className="notice">{notice}</div>}{error&&<div className="error">{error}</div>}
+
+    {profile.role==="player"&&<>
+      <h2 className="section-title">Scénarios et tables ouvertes</h2>
+      <div className="grid">
+        {tables.length===0&&<div className="card"><p>Aucune table ouverte pour le moment. Reviens bientôt !</p></div>}
+        {tables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.game_dates?.title||"Date à confirmer"}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"}</p><p>{t.description||"Aucune description supplémentaire."}</p><div className="card-meta"><span>{t.seats_remaining!==undefined?`${t.seats_remaining} place(s) restante(s) sur ${t.capacity}`:`Capacité : ${t.capacity} joueurs`}</span><span>{t.game_dates?.starts_at?new Date(t.game_dates.starts_at).toLocaleString("fr-FR"):"Date à confirmer"}</span></div><button className="btn" disabled={busy||t.status!=="open"||(t.seats_remaining!==undefined&&t.seats_remaining<=0)} onClick={()=>register(t.id)}>Demander une place</button></article>)}
+      </div>
+      <h2 className="section-title">Mes demandes</h2>
+      <div className="card">{registrations.length===0?<p>Tu n'as pas encore de demande d'inscription.</p>:registrations.map(r=><div className="list-row" key={r.id}><div><b>{r.game_tables?.scenario_title||"Table"}</b><p>{r.game_tables?.game_dates?.title||""}</p></div><span className="status">{r.status}</span></div>)}</div>
+    </>}
+
+    {profile.role==="gm"&&<>
+      <h2 className="section-title">Proposer une partie</h2>
+      <form className="card form" onSubmit={createProposal}>
+        <label>Nom du scénario<input required value={scenario} onChange={e=>setScenario(e.target.value)} placeholder="La crypte des brumes"/></label>
+        <div className="two-col"><label>Système de jeu<input value={system} onChange={e=>setSystem(e.target.value)} placeholder="D&D 5e, Cthulhu…"/></label><label>Date souhaitée<input type="datetime-local" required value={proposalDate} onChange={e=>setProposalDate(e.target.value)}/></label></div>
+        <div className="two-col"><label>Nombre maximum de joueurs<input type="number" min="1" max="12" required value={capacity} onChange={e=>setCapacity(e.target.value)}/></label><label>Description<textarea value={description} onChange={e=>setDescription(e.target.value)} placeholder="Pitch, ambiance, niveau requis…"/></label></div>
+        <button className="btn" disabled={busy}>Envoyer la proposition</button>
+      </form>
+      <p className="muted">Tes propositions restent en attente jusqu'à validation par l'administrateur.</p>
+      <h2 className="section-title">Joueurs de mes tables</h2>
+      <div className="card">{roster.length===0?<p>Aucun joueur inscrit sur tes tables pour le moment.</p>:roster.map(r=><div className="list-row" key={r.registration_id}><div><b>{r.player_name}</b><p>{r.scenario_title} · {r.game_date}</p></div><span className="status">{r.status}</span></div>)}</div>
+    </>}
+
+    {profile.role==="admin"&&<>
+      <h2 className="section-title">Créer une date de jeu</h2>
+      <form className="card form" onSubmit={createDate}>
+        <label>Nom de l'événement<input required value={dateTitle} onChange={e=>setDateTitle(e.target.value)} placeholder="Soirée JDR de décembre"/></label>
+        <div className="two-col"><label>Date et heure<input type="datetime-local" required value={dateAt} onChange={e=>setDateAt(e.target.value)}/></label><label>Lieu<input value={dateLocation} onChange={e=>setDateLocation(e.target.value)} placeholder="Salle, adresse ou en ligne"/></label></div>
+        <button className="btn" disabled={busy}>Créer la date</button>
+      </form>
+      <h2 className="section-title">Propositions des MJ</h2>
+      <div className="grid">
+        {proposals.length===0&&<div className="card"><p>Aucune proposition reçue.</p></div>}
+        {proposals.map(p=><article className="card" key={p.id}><div className="eyebrow">{p.status}</div><h3>{p.scenario_title}</h3><p>{p.system_name||"Système non précisé"} · MJ : {p.gm?.display_name||"MJ"}</p><p>{new Date(p.preferred_date).toLocaleString("fr-FR")} · {p.max_players} places max.</p>{p.status==="pending"&&<div className="actions"><button className="btn" onClick={()=>reviewProposal(p.id,"approved")}>Valider</button><button className="btn secondary" onClick={()=>reviewProposal(p.id,"rejected")}>Refuser</button></div>}</article>)}
+      </div>
+      <h2 className="section-title">Créer une table à partir d'une proposition validée</h2>
+      <form className="card form" onSubmit={createTable}>
+        <label>Proposition MJ validée
+          <select required value={tableProposal} onChange={e=>setTableProposal(e.target.value)}>
+            <option value="">Choisir une proposition</option>
+            {proposals.filter(p=>p.status==="approved").map(p=><option key={p.id} value={p.id}>{p.scenario_title} — {p.gm?.display_name||"MJ"}</option>)}
+          </select>
+        </label>
+        <div className="two-col">
+          <label>Date de l'événement
+            <select required value={selectedDate} onChange={e=>setSelectedDate(e.target.value)}>
+              <option value="">Choisir une date</option>
+              {dates.map(d=><option key={d.id} value={d.id}>{d.title} — {new Date(d.starts_at).toLocaleString("fr-FR")}</option>)}
+            </select>
+          </label>
+          <label>Capacité de la table<input type="number" min="1" max="12" required value={tableCapacity} onChange={e=>setTableCapacity(e.target.value)}/></label>
+        </div>
+        <button className="btn" disabled={busy}>Créer la table et ouvrir les inscriptions</button>
+      </form>
+      <h2 className="section-title">Demandes et affectations des joueurs</h2>
+      <div className="card">
+        {registrations.length===0?<p>Aucune demande pour le moment.</p>:registrations.map(r=><div className="list-row" key={r.id}>
+          <div><b>{r.player_name}</b><p>{r.table_name} · {r.game_date} · {r.status}</p></div>
+          <div className="actions">
+            {r.status==="requested"&&<><button className="btn small" onClick={()=>decide(r.id,"accepted")}>Accepter</button><button className="btn secondary small" onClick={()=>decide(r.id,"rejected")}>Refuser</button><button className="btn secondary small" onClick={()=>decide(r.id,"waitlisted")}>Liste d'attente</button></>}
+            {r.status==="accepted"&&<><button className="btn small" disabled={busy} onClick={()=>markAttendance(r.id,"attended")}>Présent</button><button className="btn secondary small" disabled={busy} onClick={()=>markAttendance(r.id,"no_show")}>Absent</button></>}
+          </div>
+        </div>)}
+      </div>
+      <h2 className="section-title">Suggestions de rotation</h2>
+      <div className="card form">
+        <label>Choisir une table
+          <select value={rotationTable} onChange={e=>loadRotation(e.target.value)}>
+            <option value="">Sélectionner une table</option>
+            {tables.map(t=><option key={t.id} value={t.id}>{t.scenario_title}</option>)}
+          </select>
+        </label>
+        {rotation.length>0&&rotation.map((r:any,i)=><div className="list-row" key={r.player_id}>
+          <div><b>{i+1}. {r.player_name}</b><p>{r.attended_count} participation(s) · Dernière participation : {r.last_attended_at?new Date(r.last_attended_at).toLocaleDateString("fr-FR"):"Jamais"} · {r.rejected_last_time?"Refusé à la dernière session": "Pas de refus lors de la dernière session"}</p></div>
+          <span className="status">Priorité {r.priority_label}</span>
+        </div>)}
+        {rotationTable&&rotation.length===0&&<p>Aucune demande en attente sur cette table.</p>}
+      </div>
+      <h2 className="section-title">Joueurs des tables (espace privé)</h2>
+      <div className="card">
+        {roster.length===0?<p>Aucun joueur affecté pour le moment.</p>:roster.map(r=><div className="list-row" key={r.registration_id}><div><b>{r.player_name}</b><p>{r.scenario_title} · {r.game_date}</p></div><span className="status">{r.status}</span></div>)}
+      </div>
+      <h2 className="section-title">Historique des décisions et présences</h2>
+      <div className="card">
+        {history.length===0?<p>Aucun événement enregistré pour le moment.</p>:history.map(h=><div className="list-row" key={h.id}>
+          <div><b>{h.player_name} · {h.action}</b><p>{h.scenario_title||"Table"} · {h.date_title||"Date"} · {new Date(h.occurred_at).toLocaleString("fr-FR")}{h.reason?" · "+h.reason:""}</p></div>
+        </div>)}
+      </div>
+      <h2 className="section-title">Dates planifiées</h2>
+      <div className="card">{dates.length===0?<p>Aucune date créée.</p>:dates.map(d=><div className="list-row" key={d.id}><div><b>{d.title}</b><p>{new Date(d.starts_at).toLocaleString("fr-FR")} · {d.location||"Lieu à préciser"}</p></div></div>)}</div>
+    </>}
+    <footer className="footer">JDR Manager · Les décisions d'affectation restent manuelles.</footer>
+  </main>;
+}
