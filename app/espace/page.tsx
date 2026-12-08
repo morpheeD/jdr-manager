@@ -10,7 +10,7 @@ type TableRow = { id:string; gm_id?:string; proposal_id?:string|null; game_date_
 type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; level:string; format:string; expected_sessions:number|null; status:string; gm:{display_name:string}|null };
 type Registration = { id:string; player_id?:string; status:string; requested_at:string; player_name?:string; table_name?:string; gm_name?:string; game_date?:string; table_id?:string; scenario_title?:string|null; game_date_title?:string|null; starts_at?:string|null; location?:string|null; game_tables?:{scenario_title:string;capacity:number;game_dates:{starts_at:string;title:string;location:string|null}|null}|null };
 type RosterEntry = { registration_id:string; table_id:string; scenario_title:string; player_name:string; status:string; requested_at:string; game_date:string; game_starts_at:string; game_location:string|null };
-type HistoryEntry = { id:string; action:string; reason:string|null; occurred_at:string; player_name:string; scenario_title:string|null; date_title:string|null };
+type HistoryEntry = { id:string; registration_id:string|null; table_id:string|null; player_id:string; action:string; reason:string|null; occurred_at:string; player_name:string; scenario_title:string|null; date_title:string|null; game_starts_at:string|null; gm_name:string|null };
 
 export default function EspacePage() {
   const router = useRouter();
@@ -24,6 +24,7 @@ export default function EspacePage() {
   const [rotation,setRotation] = useState<any[]>([]);
   const [rotationTable,setRotationTable] = useState("");
   const [history,setHistory] = useState<HistoryEntry[]>([]);
+  const [selectedPlayerId,setSelectedPlayerId] = useState("");
   const [users,setUsers] = useState<Profile[]>([]);
   const [inviteName,setInviteName] = useState("");
   const [inviteEmail,setInviteEmail] = useState("");
@@ -120,14 +121,18 @@ export default function EspacePage() {
         game_date:r.game_tables?.game_dates?.title || "",
         game_tables:r.game_tables
       })));
-      const {data:hist} = await supabase.from("assignment_history")
-        .select("id,action,reason,occurred_at,profiles!assignment_history_player_id_fkey(display_name),game_tables(scenario_title,game_dates(title))")
-        .order("occurred_at",{ascending:false}).limit(150);
+      const {data:hist,error:historyError} = await supabase.from("assignment_history")
+        .select("id,registration_id,table_id,player_id,action,reason,occurred_at,profiles!assignment_history_player_id_fkey(display_name),game_tables(scenario_title,game_dates(title,starts_at),gm:profiles!game_tables_gm_id_fkey(display_name))")
+        .order("occurred_at",{ascending:false});
+      if(historyError) setError("Impossible de charger l'historique des joueurs : "+historyError.message);
       setHistory((hist||[]).map((h:any)=>({
-        id:h.id, action:h.action, reason:h.reason, occurred_at:h.occurred_at,
+        id:h.id, registration_id:h.registration_id, table_id:h.table_id, player_id:h.player_id,
+        action:h.action, reason:h.reason, occurred_at:h.occurred_at,
         player_name:h.profiles?.display_name||"Joueur",
         scenario_title:h.game_tables?.scenario_title||null,
-        date_title:h.game_tables?.game_dates?.title||null
+        date_title:h.game_tables?.game_dates?.title||null,
+        game_starts_at:h.game_tables?.game_dates?.starts_at||null,
+        gm_name:h.game_tables?.gm?.display_name||null
       })));
     }
   },[router]);
@@ -471,6 +476,40 @@ export default function EspacePage() {
       <h2 id="admin-roster" className="section-title">Joueurs des tables (espace privé)</h2>
       <div className="card">
         {roster.length===0?<p>Aucun joueur affecté pour le moment.</p>:roster.map(r=><div className="list-row" key={r.registration_id}><div><b>{r.player_name}</b><p>{r.scenario_title} · {r.game_date}</p></div><span className="status">{r.status}</span></div>)}
+      </div>
+      <h2 id="admin-player-summary" className="section-title">Synthèse des participations par joueur</h2>
+      <div className="card form">
+        <label>Choisir un joueur
+          <select value={selectedPlayerId} onChange={e=>setSelectedPlayerId(e.target.value)}>
+            <option value="">Sélectionner un joueur</option>
+            {users.filter(u=>history.some(h=>h.player_id===u.id)).sort((a,b)=>a.display_name.localeCompare(b.display_name,"fr")).map(u=><option key={u.id} value={u.id}>{u.display_name}</option>)}
+          </select>
+        </label>
+        {selectedPlayerId&&(()=>{
+          const playerEvents=history.filter(h=>h.player_id===selectedPlayerId);
+          const uniqueEvents=(action:string)=>{const seen=new Set<string>();return playerEvents.filter(h=>h.action===action&&h.registration_id&&!seen.has(h.registration_id)&&!!seen.add(h.registration_id));};
+          const acceptedEvents=uniqueEvents("accepted");
+          const attendedEvents=uniqueEvents("attended");
+          const noShowEvents=uniqueEvents("no_show");
+          const rejectedEvents=uniqueEvents("rejected");
+          const latest=(items:HistoryEntry[])=>[...items].sort((a,b)=>new Date(b.game_starts_at||b.occurred_at).getTime()-new Date(a.game_starts_at||a.occurred_at).getTime())[0];
+          const lastAccepted=latest(acceptedEvents);
+          const lastAttended=latest(attendedEvents);
+          const selectedUser=users.find(u=>u.id===selectedPlayerId);
+          return <div className="player-summary">
+            <h3>{selectedUser?.display_name||"Joueur"}</h3>
+            <div className="grid">
+              <div className="field-summary"><span className="field-label">Places acceptées</span><strong>{acceptedEvents.length}</strong></div>
+              <div className="field-summary"><span className="field-label">Parties réellement jouées</span><strong>{attendedEvents.length}</strong></div>
+              <div className="field-summary"><span className="field-label">Absences</span><strong>{noShowEvents.length}</strong></div>
+              <div className="field-summary"><span className="field-label">Refus</span><strong>{rejectedEvents.length}</strong></div>
+            </div>
+            <div className="list-row"><div><b>Dernière place acceptée</b><p>{lastAccepted?((lastAccepted.date_title||"Date inconnue")+" · "+(lastAccepted.scenario_title||"Table")+" · "+new Date(lastAccepted.game_starts_at||lastAccepted.occurred_at).toLocaleDateString("fr-FR")):"Aucune place acceptée enregistrée"}</p></div></div>
+            <div className="list-row"><div><b>Dernière partie réellement jouée</b><p>{lastAttended?((lastAttended.date_title||"Date inconnue")+" · "+(lastAttended.scenario_title||"Table")+" · "+new Date(lastAttended.game_starts_at||lastAttended.occurred_at).toLocaleDateString("fr-FR")):"Aucune présence enregistrée"}</p></div></div>
+            <h3>Historique détaillé</h3>
+            {playerEvents.length===0?<p>Aucun historique disponible.</p>:playerEvents.map(h=><div className="list-row" key={h.id}><div><b>{h.action==="accepted"?"Accepté":h.action==="attended"?"Présent":h.action==="no_show"?"Absent":h.action==="rejected"?"Refusé":h.action==="requested"?"Demande envoyée":h.action==="waitlisted"?"Liste d'attente":h.action}</b><p>{h.scenario_title||"Table supprimée ou inconnue"} · {h.date_title||"Date inconnue"} · {new Date(h.game_starts_at||h.occurred_at).toLocaleDateString("fr-FR")}{h.gm_name?" · MJ : "+h.gm_name:""}{h.reason?" · "+h.reason:""}</p></div></div>)}
+          </div>;
+        })()}
       </div>
       <h2 id="admin-history" className="section-title">Historique des décisions et présences</h2>
       <div className="card">
