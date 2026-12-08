@@ -366,19 +366,19 @@ export default function EspacePage() {
       <details className="card admin-menu">
         <summary>☰ Menu administration</summary>
         <nav className="admin-menu-links">
-          <a href="#admin-presenter">Présenter une partie</a>
-          <a href="#admin-join-tables">S’inscrire à une table</a>
-          <a href="#admin-users">Gestion des utilisateurs</a>
-          <a href="#admin-dates">Dates de jeu</a>
-          <a href="#admin-proposals">Propositions des MJ</a>
-          <a href="#admin-create-table">Créer une table</a>
-          <a href="#admin-tables">Tables par date</a>
-          <a href="#admin-registrations">Demandes et affectations</a>
-          <a href="#admin-rotation">Suggestions de rotation</a>
-          <a href="#admin-roster">Joueurs des tables</a>
-          <a href="#admin-player-summary">Synthèse des participations</a>
-          <a href="#admin-history">Historique</a>
-          <a href="#admin-planned-dates">Dates planifiées</a>
+          <a href="#admin-presenter" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");}}>Présenter une partie</a>
+          <a href="#admin-join-tables" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");}}>S’inscrire à une table</a>
+          <a href="#admin-users" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");}}>Gestion des utilisateurs</a>
+          <a href="#admin-dates" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");}}>Dates de jeu</a>
+          <a href="#admin-proposals" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");}}>Propositions des MJ</a>
+          <a href="#admin-create-table" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");}}>Créer une table</a>
+          <a href="#admin-tables" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");}}>Tables par date</a>
+          <a href="#admin-registrations" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");}}>Demandes et affectations</a>
+          <a href="#admin-rotation" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");}}>Suggestions de rotation</a>
+          <a href="#admin-roster" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");}}>Joueurs des tables</a>
+          <a href="#admin-player-summary" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");}}>Synthèse des participations</a>
+          <a href="#admin-history" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");}}>Historique</a>
+          <a href="#admin-planned-dates" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");}}>Dates planifiées</a>
         </nav>
       </details>
       <section id="admin-presenter">
