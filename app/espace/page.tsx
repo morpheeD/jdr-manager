@@ -267,7 +267,49 @@ export default function EspacePage() {
     </>}
 
     {profile.role==="admin"&&<>
-      <h2 className="section-title">Gestion des utilisateurs</h2>
+      <details className="card admin-menu">
+        <summary>☰ Menu administration</summary>
+        <nav className="admin-menu-links">
+          <a href="#admin-presenter">Présenter une partie</a>
+          <a href="#admin-users">Gestion des utilisateurs</a>
+          <a href="#admin-dates">Dates de jeu</a>
+          <a href="#admin-proposals">Propositions des MJ</a>
+          <a href="#admin-create-table">Créer une table</a>
+          <a href="#admin-tables">Tables par date</a>
+          <a href="#admin-registrations">Demandes et affectations</a>
+          <a href="#admin-rotation">Suggestions de rotation</a>
+          <a href="#admin-roster">Joueurs des tables</a>
+          <a href="#admin-history">Historique</a>
+          <a href="#admin-planned-dates">Dates planifiées</a>
+        </nav>
+      </details>
+      <section id="admin-presenter">
+        <h2 className="section-title">Présenter une partie</h2>
+      <form className="card form" onSubmit={createProposal}>
+        <label>Nom du scénario<input required value={scenario} onChange={e=>setScenario(e.target.value)} placeholder="La crypte des brumes"/></label>
+        <div className="two-col"><label>Système de jeu<input value={system} onChange={e=>setSystem(e.target.value)} placeholder="D&D 5e, Cthulhu…"/></label><label>Date planifiée<select required value={proposalDate} onChange={e=>setProposalDate(e.target.value)}><option value="">Choisir une date créée par l'administrateur</option>{dates.map(d=><option key={d.id} value={d.id}>{d.title} — {new Date(d.starts_at).toLocaleString("fr-FR")}{d.location?" · "+d.location:""}</option>)}</select></label></div>
+        <div className="two-col proposal-fields">
+          <label>Nombre maximum de joueurs<input type="number" min="1" max="12" required value={capacity} onChange={e=>setCapacity(e.target.value)}/></label>
+          <div className="choice-group">
+            <span className="field-label">Niveau recommandé</span>
+            <div className="choice-buttons">{[{value:"beginner",label:"Débutant"},{value:"first_experience",label:"Une première expérience est souhaitée"},{value:"expert",label:"Expert"}].map(o=><button key={o.value} type="button" className={level===o.value?"btn small":"btn secondary small"} aria-pressed={level===o.value} onClick={()=>setLevel(o.value as typeof level)}>{o.label}</button>)}</div>
+          </div>
+          <div className="choice-group">
+            <span className="field-label">Format de la partie</span>
+            <div className="choice-buttons">
+              <button type="button" className={format==="one_shot"?"btn small":"btn secondary small"} aria-pressed={format==="one_shot"} onClick={()=>setFormat("one_shot")}>One-shot</button>
+              <button type="button" className={format==="campaign"?"btn small":"btn secondary small"} aria-pressed={format==="campaign"} onClick={()=>setFormat("campaign")}>Campagne</button>
+            </div>
+          </div>
+          {format==="campaign"&&<label>Nombre de sessions attendues<input type="number" min="2" max="100" required value={expectedSessions} onChange={e=>setExpectedSessions(e.target.value)}/></label>}
+          <label className="proposal-description">Description<textarea value={description} onChange={e=>setDescription(e.target.value)} placeholder="Pitch, ambiance, niveau requis…"/></label>
+        </div>
+        <button className="btn" disabled={busy||dates.length===0||!proposalDate}>Envoyer la proposition</button>
+        {dates.length===0&&<p className="muted">Aucune date future n'est planifiée pour le moment. Contacte l'administrateur pour qu'il en crée une.</p>}
+      </form>
+        <p className="muted">Ta proposition sera enregistrée comme celle d’un MJ et apparaîtra dans les propositions à valider.</p>
+      </section>
+      <h2 id="admin-users" className="section-title">Gestion des utilisateurs</h2>
       <form className="card form" onSubmit={inviteUser}>
         <p className="muted">Envoie une invitation sécurisée. La personne choisira elle-même son mot de passe.</p>
         <div className="two-col">
@@ -286,19 +328,19 @@ export default function EspacePage() {
           </select></div>)}
         <p className="muted">Ton propre rôle est verrouillé ici pour éviter de perdre l'accès administrateur par erreur.</p>
       </div>
-      <h2 className="section-title">Créer une date de jeu</h2>
+      <h2 id="admin-dates" className="section-title">Créer une date de jeu</h2>
       <form className="card form" onSubmit={createDate}>
         <label>Nom de l'événement<input required value={dateTitle} onChange={e=>setDateTitle(e.target.value)} placeholder="Soirée JDR de décembre"/></label>
         <div className="two-col"><label>Heure de début<input lang="fr-FR" type="datetime-local" required value={dateAt} onChange={e=>setDateAt(e.target.value)}/></label><label>Heure de fin<input lang="fr-FR" type="datetime-local" required min={dateAt || undefined} value={dateEndAt} onChange={e=>setDateEndAt(e.target.value)}/></label></div>
         <label>Lieu<input value={dateLocation} onChange={e=>setDateLocation(e.target.value)} placeholder="Salle, adresse ou en ligne"/></label>
         <button className="btn" disabled={busy}>Créer la date</button>
       </form>
-      <h2 className="section-title">Propositions des MJ</h2>
+      <h2 id="admin-proposals" className="section-title">Propositions des MJ</h2>
       <div className="grid">
         {proposals.length===0&&<div className="card"><p>Aucune proposition reçue.</p></div>}
         {proposals.map(p=><article className="card" key={p.id}><div className="eyebrow">{p.status}</div><h3>{p.scenario_title}</h3><p>{p.system_name||"Système non précisé"} · MJ : {p.gm?.display_name||"MJ"}</p><p>{new Date(p.preferred_date).toLocaleString("fr-FR")} · {p.max_players} places max.</p><p><b>Niveau :</b> {p.level==="beginner"?"Débutant":p.level==="first_experience"?"Une première expérience est souhaitée":"Expert"} · <b>Format :</b> {p.format==="campaign"?"Campagne":"One-shot"}{p.format==="campaign"&&p.expected_sessions?" · "+p.expected_sessions+" sessions prévues":""}</p>{p.status==="pending"&&<div className="actions"><button className="btn" onClick={()=>reviewProposal(p.id,"approved")}>Valider</button><button className="btn secondary" onClick={()=>reviewProposal(p.id,"rejected")}>Refuser</button></div>}</article>)}
       </div>
-      <h2 className="section-title">Créer une table à partir d'une proposition validée</h2>
+      <h2 id="admin-create-table" className="section-title">Créer une table à partir d'une proposition validée</h2>
       <form className="card form" onSubmit={createTable}>
         <label>Proposition MJ validée
           <select required value={tableProposal} onChange={e=>setTableProposal(e.target.value)}>
@@ -321,7 +363,7 @@ export default function EspacePage() {
         </div>
         <button className="btn" disabled={busy}>Créer la table et ouvrir les inscriptions</button>
       </form>
-      <h2 className="section-title">Tables par date</h2>
+      <h2 id="admin-tables" className="section-title">Tables par date</h2>
       <div className="card form">
         <label>Afficher les tables de la date
           <select value={overviewDate} onChange={e=>setOverviewDate(e.target.value)}>
@@ -334,7 +376,7 @@ export default function EspacePage() {
           return dayTables.length===0?<p>Aucune table créée pour cette date.</p>:<div className="grid">{dayTables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.status}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"} · {t.capacity} places</p><p>{t.gm?.display_name||"MJ"} · {t.format==="campaign"?"Campagne":"One-shot"} · {t.level==="beginner"?"Débutant":t.level==="first_experience"?"Une première expérience est souhaitée":"Expert"}</p><div className="table-roster"><b>Joueurs de cette table</b>{roster.filter(r=>r.table_id===t.id).length===0?<p className="muted">Aucune inscription pour le moment.</p>:roster.filter(r=>r.table_id===t.id).map(r=><div className="list-row" key={r.registration_id}><span>{r.player_name}</span><span className="status">{r.status==="accepted"?"Accepté":r.status==="requested"?"En attente":r.status==="rejected"?"Refusé":r.status==="waitlisted"?"Liste d'attente":r.status}</span></div>)}</div></article>)}</div>;
         })()}
       </div>
-      <h2 className="section-title">Demandes et affectations des joueurs</h2>
+      <h2 id="admin-registrations" className="section-title">Demandes et affectations des joueurs</h2>
       <div className="card">
         {registrations.length===0?<p>Aucune demande pour le moment.</p>:registrations.map(r=><div className="list-row" key={r.id}>
           <div><b>{r.player_name}</b><p>{r.table_name} · {r.game_date} · {r.status}</p></div>
@@ -344,7 +386,7 @@ export default function EspacePage() {
           </div>
         </div>)}
       </div>
-      <h2 className="section-title">Suggestions de rotation</h2>
+      <h2 id="admin-rotation" className="section-title">Suggestions de rotation</h2>
       <div className="card form">
         <label>Choisir une table
           <select value={rotationTable} onChange={e=>loadRotation(e.target.value)}>
@@ -358,17 +400,17 @@ export default function EspacePage() {
         </div>)}
         {rotationTable&&rotation.length===0&&<p>Aucune demande en attente sur cette table.</p>}
       </div>
-      <h2 className="section-title">Joueurs des tables (espace privé)</h2>
+      <h2 id="admin-roster" className="section-title">Joueurs des tables (espace privé)</h2>
       <div className="card">
         {roster.length===0?<p>Aucun joueur affecté pour le moment.</p>:roster.map(r=><div className="list-row" key={r.registration_id}><div><b>{r.player_name}</b><p>{r.scenario_title} · {r.game_date}</p></div><span className="status">{r.status}</span></div>)}
       </div>
-      <h2 className="section-title">Historique des décisions et présences</h2>
+      <h2 id="admin-history" className="section-title">Historique des décisions et présences</h2>
       <div className="card">
         {history.length===0?<p>Aucun événement enregistré pour le moment.</p>:history.map(h=><div className="list-row" key={h.id}>
           <div><b>{h.player_name} · {h.action}</b><p>{h.scenario_title||"Table"} · {h.date_title||"Date"} · {new Date(h.occurred_at).toLocaleString("fr-FR")}{h.reason?" · "+h.reason:""}</p></div>
         </div>)}
       </div>
-      <h2 className="section-title">Dates planifiées</h2>
+      <h2 id="admin-planned-dates" className="section-title">Dates planifiées</h2>
       <div className="card">{dates.length===0?<p>Aucune date créée.</p>:dates.map(d=><div className="list-row" key={d.id}><div><b>{d.title}</b><p>{new Date(d.starts_at).toLocaleString("fr-FR")} – {new Date(d.ends_at).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})} · {d.location||"Lieu à préciser"}</p></div></div>)}</div>
     </>}
     <footer className="footer">JDR Manager · Les décisions d'affectation restent manuelles.</footer>
