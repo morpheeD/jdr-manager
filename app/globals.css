@@ -24,3 +24,10 @@ a{color:inherit;text-decoration:none}.shell{max-width:1180px;margin:auto;padding
 .admin-menu-links a{display:block;padding:10px 12px;border:1px solid var(--line);border-radius:10px;color:var(--text);text-decoration:none;font-size:13px}
 .admin-menu-links a:hover{border-color:#c084fc;background:rgba(192,132,252,.12)}
 #admin-presenter,#admin-users,#admin-dates,#admin-proposals,#admin-create-table,#admin-tables,#admin-registrations,#admin-rotation,#admin-roster,#admin-history,#admin-planned-dates{scroll-margin-top:90px}
+
+/* Fenêtre de résultat des actions administrateur */
+.admin-feedback-backdrop{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:rgba(5,7,18,.72);backdrop-filter:blur(7px)}
+.admin-feedback-modal{width:min(100%,480px);padding:28px;border:1px solid rgba(196,181,253,.35);border-radius:20px;background:linear-gradient(145deg,#24264b,#171a35);box-shadow:0 24px 80px rgba(0,0,0,.5);text-align:center;animation:adminModalIn .18s ease-out}
+.admin-feedback-modal h2{margin:12px 0;font-size:22px}.admin-feedback-modal p{color:#e0e2f0;line-height:1.6;margin:0 0 22px;overflow-wrap:anywhere}.admin-feedback-modal .btn{min-width:120px}
+.admin-feedback-icon{width:46px;height:46px;margin:0 auto;border-radius:50%;display:grid;place-items:center;background:rgba(167,139,250,.2);color:#d8b4fe;font-size:26px;font-weight:800}.admin-feedback-icon.is-error{background:rgba(248,113,113,.16);color:#fca5a5}
+@keyframes adminModalIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
