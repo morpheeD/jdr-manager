@@ -6,7 +6,7 @@ import { supabase } from "@/lib/supabase";
 
 type Profile = { id:string; display_name:string; role:"player"|"gm"|"admin"; email:string|null };
 type GameDate = { id:string; title:string; starts_at:string; ends_at:string; location:string|null; status?:string };
-type TableRow = { id:string; game_date_id?:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; level:string; format:string; expected_sessions:number|null; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
+type TableRow = { id:string; proposal_id?:string|null; game_date_id?:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; level:string; format:string; expected_sessions:number|null; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
 type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; level:string; format:string; expected_sessions:number|null; status:string; gm:{display_name:string}|null };
 type Registration = { id:string; status:string; requested_at:string; player_name?:string; table_name?:string; gm_name?:string; game_date?:string; table_id?:string; game_tables:{scenario_title:string;capacity:number;game_dates:{starts_at:string;title:string}|null}|null };
 type RosterEntry = { registration_id:string; table_id:string; scenario_title:string; player_name:string; status:string; requested_at:string; game_date:string };
@@ -63,7 +63,7 @@ export default function EspacePage() {
         gm:null
       })) as TableRow[]);
     } else {
-      let tableQuery = supabase.from("game_tables").select("id,game_date_id,scenario_title,system_name,description,capacity,status,level,format,expected_sessions,game_dates(title,starts_at,location),gm:profiles!game_tables_gm_id_fkey(display_name)").in("status",["open","planning"]).order("created_at",{ascending:false});
+      let tableQuery = supabase.from("game_tables").select("id,proposal_id,game_date_id,scenario_title,system_name,description,capacity,status,level,format,expected_sessions,game_dates(title,starts_at,location),gm:profiles!game_tables_gm_id_fkey(display_name)").in("status",["open","planning"]).order("created_at",{ascending:false});
       if (p.role==="gm") tableQuery = tableQuery.eq("gm_id",user.id);
       const {data:t} = await tableQuery;
       setTables((t||[]) as unknown as TableRow[]);
@@ -296,7 +296,7 @@ export default function EspacePage() {
         <label>Proposition MJ validée
           <select required value={tableProposal} onChange={e=>setTableProposal(e.target.value)}>
             <option value="">Choisir une proposition</option>
-            {proposals.filter(p=>p.status==="approved").map(p=><option key={p.id} value={p.id}>{p.scenario_title} — {p.gm?.display_name||"MJ"}</option>)}
+            {proposals.filter(p=>p.status==="approved"&&!tables.some(t=>t.proposal_id===p.id)).map(p=><option key={p.id} value={p.id}>{p.scenario_title} — {p.gm?.display_name||"MJ"}</option>)}
           </select>
         </label>
         <div className="two-col">
