@@ -1,0 +1,420 @@
+-- JDR Manager : schéma PostgreSQL / Supabase
+-- À exécuter une seule fois dans le SQL Editor d'un projet neuf.
+create extension if not exists pgcrypto;
+
+create type public.app_role as enum ('player','gm','admin');
+create type public.proposal_status as enum ('pending','approved','rejected');
+create type public.registration_status as enum ('requested','accepted','waitlisted','rejected','cancelled');
+create type public.session_status as enum ('planning','open','full','completed','cancelled');
+
+create table public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  display_name text not null,
+  email text,
+  role public.app_role not null default 'player',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.game_dates (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  starts_at timestamptz not null,
+  location text,
+  notes text,
+  status public.session_status not null default 'planning',
+  created_by uuid references public.profiles(id),
+  created_at timestamptz not null default now()
+);
+
+create table public.gm_proposals (
+  id uuid primary key default gen_random_uuid(),
+  gm_id uuid not null references public.profiles(id),
+  preferred_date timestamptz not null,
+  scenario_title text not null,
+  system_name text,
+  description text,
+  max_players integer not null check (max_players between 1 and 12),
+  duration_minutes integer check (duration_minutes is null or duration_minutes > 0),
+  status public.proposal_status not null default 'pending',
+  admin_comment text,
+  reviewed_by uuid references public.profiles(id),
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table public.game_tables (
+  id uuid primary key default gen_random_uuid(),
+  game_date_id uuid not null references public.game_dates(id) on delete cascade,
+  proposal_id uuid references public.gm_proposals(id),
+  gm_id uuid not null references public.profiles(id),
+  scenario_title text not null,
+  system_name text,
+  description text,
+  capacity integer not null check (capacity between 1 and 12),
+  status public.session_status not null default 'open',
+  created_at timestamptz not null default now()
+);
+
+create table public.registrations (
+  id uuid primary key default gen_random_uuid(),
+  table_id uuid not null references public.game_tables(id) on delete cascade,
+  player_id uuid not null references public.profiles(id),
+  status public.registration_status not null default 'requested',
+  player_note text,
+  admin_note text,
+  requested_at timestamptz not null default now(),
+  decided_by uuid references public.profiles(id),
+  decided_at timestamptz,
+  unique(table_id, player_id)
+);
+
+create table public.assignment_history (
+  id uuid primary key default gen_random_uuid(),
+  registration_id uuid references public.registrations(id) on delete set null,
+  table_id uuid references public.game_tables(id) on delete set null,
+  player_id uuid not null references public.profiles(id),
+  action text not null check (action in ('requested','accepted','waitlisted','rejected','cancelled','moved','attended','no_show')),
+  reason text,
+  actor_id uuid references public.profiles(id),
+  occurred_at timestamptz not null default now()
+);
+
+create index registrations_player_idx on public.registrations(player_id);
+create index registrations_table_status_idx on public.registrations(table_id, status);
+create index tables_date_idx on public.game_tables(game_date_id);
+create index proposals_gm_status_idx on public.gm_proposals(gm_id, status);
+create index history_player_date_idx on public.assignment_history(player_id, occurred_at desc);
+
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public
+as $$
+begin
+  insert into public.profiles(id, display_name, email, role)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data->>'display_name', split_part(coalesce(new.email,''),'@',1)),
+    new.email,
+    'player'
+  );
+  return new;
+end;
+$$;
+
+create trigger on_auth_user_created
+after insert on auth.users
+for each row execute procedure public.handle_new_user();
+
+create or replace function public.current_role()
+returns public.app_role language sql stable security definer set search_path = public
+as $$ select role from public.profiles where id = auth.uid() $$;
+
+create or replace function public.is_admin()
+returns boolean language sql stable security definer set search_path = public
+as $$ select coalesce(public.current_role() = 'admin', false) $$;
+
+create or replace function public.prevent_self_role_change()
+returns trigger language plpgsql security definer set search_path = public
+as $$
+begin
+  if new.role is distinct from old.role and not public.is_admin() then
+    raise exception 'Seul un administrateur peut modifier un rôle';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger protect_profile_role
+before update on public.profiles
+for each row execute procedure public.prevent_self_role_change();
+
+alter table public.profiles enable row level security;
+alter table public.game_dates enable row level security;
+alter table public.gm_proposals enable row level security;
+alter table public.game_tables enable row level security;
+alter table public.registrations enable row level security;
+alter table public.assignment_history enable row level security;
+
+create policy "profiles read self or admin" on public.profiles for select
+using (id = auth.uid() or public.is_admin());
+create policy "profiles update self or admin" on public.profiles for update
+using (id = auth.uid() or public.is_admin())
+with check (id = auth.uid() or public.is_admin());
+
+create policy "dates visible to authenticated" on public.game_dates for select
+using (auth.uid() is not null);
+create policy "dates admin manage" on public.game_dates for all
+using (public.is_admin()) with check (public.is_admin());
+
+create policy "proposals read owner or admin" on public.gm_proposals for select
+using (gm_id = auth.uid() or public.is_admin());
+create policy "gm create own proposals" on public.gm_proposals for insert
+with check (gm_id = auth.uid() and public.current_role() = 'gm');
+create policy "admin review proposals" on public.gm_proposals for update
+using (public.is_admin()) with check (public.is_admin());
+
+create policy "tables visible authenticated" on public.game_tables for select
+using (auth.uid() is not null);
+create policy "admin manages tables" on public.game_tables for all
+using (public.is_admin()) with check (public.is_admin());
+
+create policy "registration visible to player gm or admin" on public.registrations for select
+using (
+  player_id = auth.uid()
+  or public.is_admin()
+  or exists(select 1 from public.game_tables t where t.id = table_id and t.gm_id = auth.uid())
+);
+create policy "player requests own seat" on public.registrations for insert
+with check (player_id = auth.uid() and public.current_role() = 'player' and status = 'requested');
+create policy "player cancels own request" on public.registrations for update
+using (player_id = auth.uid())
+with check (player_id = auth.uid() and status = 'cancelled');
+create policy "admin manages registrations" on public.registrations for all
+using (public.is_admin()) with check (public.is_admin());
+
+create policy "history visible to owner or admin" on public.assignment_history for select
+using (player_id = auth.uid() or public.is_admin());
+create policy "admin writes history" on public.assignment_history for insert
+with check (public.is_admin());
+
+-- Après création du premier compte, promouvoir manuellement l'administrateur :
+-- update public.profiles set role = 'admin' where email = 'TON_EMAIL';
+
+create or replace function public.log_registration_change()
+returns trigger language plpgsql security definer set search_path = public
+as $$
+declare
+  event_action text;
+  event_player uuid;
+  event_table uuid;
+  event_id uuid;
+begin
+  if tg_op = 'INSERT' then
+    event_action := 'requested';
+    event_player := new.player_id;
+    event_table := new.table_id;
+    event_id := new.id;
+  elsif tg_op = 'UPDATE' and new.status is distinct from old.status then
+    event_action := new.status::text;
+    event_player := new.player_id;
+    event_table := new.table_id;
+    event_id := new.id;
+  else
+    return new;
+  end if;
+  insert into public.assignment_history(registration_id,table_id,player_id,action,actor_id)
+  values(event_id,event_table,event_player,event_action,auth.uid());
+  return new;
+end;
+$$;
+
+create trigger registration_history_after_change
+after insert or update on public.registrations
+for each row execute procedure public.log_registration_change();
+
+create policy "history no update" on public.assignment_history for update using (false);
+create policy "history no delete" on public.assignment_history for delete using (false);
+
+create or replace function public.enforce_table_capacity()
+returns trigger language plpgsql security definer set search_path = public
+as $$
+declare
+  max_seats integer;
+  occupied integer;
+begin
+  if new.status = 'accepted' and (tg_op = 'INSERT' or old.status is distinct from 'accepted' or old.table_id is distinct from new.table_id) then
+    select capacity into max_seats from public.game_tables where id = new.table_id for update;
+    select count(*) into occupied from public.registrations
+      where table_id = new.table_id and status = 'accepted'
+      and (tg_op = 'INSERT' or id <> new.id);
+    if occupied >= max_seats then
+      raise exception 'Cette table a atteint sa capacité maximale (% places)', max_seats;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger registrations_capacity_before_write
+before insert or update of status,table_id on public.registrations
+for each row execute procedure public.enforce_table_capacity();
+
+create or replace function public.validate_table_gm()
+returns trigger language plpgsql security definer set search_path = public
+as $$
+begin
+  if not exists(select 1 from public.profiles where id = new.gm_id and role in ('gm','admin')) then
+    raise exception 'Le compte sélectionné ne possède pas le rôle MJ';
+  end if;
+  return new;
+end;
+$$;
+create trigger game_tables_validate_gm
+before insert or update of gm_id on public.game_tables
+for each row execute procedure public.validate_table_gm();
+
+create or replace function public.list_open_tables()
+returns table (
+  table_id uuid,
+  scenario_title text,
+  system_name text,
+  description text,
+  capacity integer,
+  seats_taken bigint,
+  seats_remaining bigint,
+  session_title text,
+  starts_at timestamptz,
+  location text
+)
+language sql stable security definer set search_path = public
+as $$
+  select t.id, t.scenario_title, t.system_name, t.description, t.capacity,
+    count(r.id) filter (where r.status = 'accepted') as seats_taken,
+    greatest(t.capacity - count(r.id) filter (where r.status = 'accepted'), 0) as seats_remaining,
+    d.title, d.starts_at, d.location
+  from public.game_tables t
+  join public.game_dates d on d.id = t.game_date_id
+  left join public.registrations r on r.table_id = t.id
+  where auth.uid() is not null and t.status = 'open' and d.status in ('planning','open')
+  group by t.id,d.id
+  order by d.starts_at asc;
+$$;
+grant execute on function public.list_open_tables() to authenticated;
+
+create or replace function public.list_private_roster()
+returns table (
+  registration_id uuid,
+  table_id uuid,
+  scenario_title text,
+  player_name text,
+  status text,
+  requested_at timestamptz,
+  game_date text
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null or public.current_role() not in ('gm','admin') then
+    raise exception 'Accès réservé aux MJ et administrateurs';
+  end if;
+
+  return query
+  select r.id, t.id, t.scenario_title, p.display_name, r.status::text,
+         r.requested_at, d.title
+  from public.registrations r
+  join public.game_tables t on t.id = r.table_id
+  join public.profiles p on p.id = r.player_id
+  join public.game_dates d on d.id = t.game_date_id
+  where public.is_admin() or t.gm_id = auth.uid()
+  order by d.starts_at, t.scenario_title, r.requested_at;
+end;
+$$;
+revoke all on function public.list_private_roster() from public, anon;
+grant execute on function public.list_private_roster() to authenticated;
+
+create or replace function public.admin_rotation_suggestions(target_table_id uuid)
+returns table (
+  player_id uuid,
+  player_name text,
+  attended_count bigint,
+  last_attended_at timestamptz,
+  rejected_last_time boolean,
+  priority_label text,
+  requested_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  target_date timestamptz;
+  previous_date timestamptz;
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Accès réservé aux administrateurs';
+  end if;
+
+  select d.starts_at into target_date
+  from public.game_tables t join public.game_dates d on d.id=t.game_date_id
+  where t.id=target_table_id;
+
+  select max(d.starts_at) into previous_date
+  from public.game_dates d where d.starts_at < target_date;
+
+  return query
+  with candidates as (
+    select r.player_id, p.display_name,
+      count(h.id) filter (where h.action='attended') as attended_count,
+      max(h.occurred_at) filter (where h.action='attended') as last_attended_at,
+      bool_or(h.action='rejected' and hd.starts_at=previous_date) as rejected_last_time,
+      min(r.requested_at) as requested_at
+    from public.registrations r
+    join public.profiles p on p.id=r.player_id
+    left join public.assignment_history h on h.player_id=r.player_id
+    left join public.game_tables ht on ht.id=h.table_id
+    left join public.game_dates hd on hd.id=ht.game_date_id
+    where r.table_id=target_table_id and r.status in ('requested','waitlisted')
+    group by r.player_id,p.display_name
+  )
+  select c.player_id,c.display_name,c.attended_count,c.last_attended_at,
+    coalesce(c.rejected_last_time,false),
+    case
+      when coalesce(c.rejected_last_time,false) then 'Très haute'
+      when c.attended_count=0 then 'Haute'
+      when c.attended_count <= 2 then 'Moyenne'
+      else 'Normale'
+    end,
+    c.requested_at
+  from candidates c
+  order by c.rejected_last_time desc, c.attended_count asc,
+           c.last_attended_at asc nulls first, c.requested_at asc;
+end;
+$$;
+revoke all on function public.admin_rotation_suggestions(uuid) from public, anon;
+grant execute on function public.admin_rotation_suggestions(uuid) to authenticated;
+
+revoke all on function public.list_open_tables() from public, anon;
+grant execute on function public.list_open_tables() to authenticated;
+
+drop policy if exists "tables visible authenticated" on public.game_tables;
+create policy "tables visible to owner gm or admin" on public.game_tables for select
+using (public.is_admin() or gm_id = auth.uid());
+
+create unique index if not exists assignment_history_one_attendance_per_registration
+on public.assignment_history(registration_id, action)
+where action in ('attended','no_show');
+
+create or replace function public.admin_record_attendance(
+  target_registration_id uuid,
+  attendance_action text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  reg record;
+begin
+  if auth.uid() is null or not public.is_admin() then
+    raise exception 'Accès réservé aux administrateurs';
+  end if;
+  if attendance_action not in ('attended','no_show') then
+    raise exception 'Action de présence invalide';
+  end if;
+
+  select id,table_id,player_id,status into reg
+  from public.registrations where id=target_registration_id;
+  if not found or reg.status <> 'accepted' then
+    raise exception 'Seule une inscription acceptée peut être pointée';
+  end if;
+
+  insert into public.assignment_history(registration_id,table_id,player_id,action,actor_id)
+  values(reg.id,reg.table_id,reg.player_id,attendance_action,auth.uid())
+  on conflict (registration_id,action) where action in ('attended','no_show') do nothing;
+end;
+$$;
+revoke all on function public.admin_record_attendance(uuid,text) from public, anon;
+grant execute on function public.admin_record_attendance(uuid,text) to authenticated;
