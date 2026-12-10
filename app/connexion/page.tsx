@@ -58,7 +58,7 @@ export default function ConnexionPage() {
   }
 
   return <main className="shell auth-shell">
-    <a className="brand" href="/">🎲 Place D Jeux <span>By Fabulis</span></a>
+    <a className="brand" href="/">Place D Jeux <span>By Fabulis</span></a>
     <section className="auth-card">
       <div className="eyebrow">Espace personnel</div>
       <h1>{mode === "login" ? "Content de te revoir." : "Rejoins l'aventure."}</h1>

@@ -29,14 +29,19 @@ export default function Home() {
     };
   }, []);
 
-  return <main className="shell">
+  return <main className="shell home">
     <header className="top">
-      <div className="brand">🎲 Place D Jeux <span>By Fabulis</span></div>
+      <div className="brand">Place D Jeux <span>By Fabulis</span></div>
+      <span className="pill">Association de jeu de rôle</span>
     </header>
     <section className="hero">
-      <div className="actions" style={{justifyContent:"center", marginTop:0}}>
+      <div className="eyebrow">Sessions · Maîtres du jeu · Joueurs</div>
+      <h1>Trouve ta table.<br /><em>Lance la partie.</em></h1>
+      <p>Les dates de session, les scénarios proposés et les places ouvertes de Fabulis, réunis au même endroit.</p>
+      <div className="actions">
         <a className="btn" href={destination}>{label}</a>
       </div>
     </section>
+    <footer className="footer">Place D Jeux · By Fabulis</footer>
   </main>;
 }

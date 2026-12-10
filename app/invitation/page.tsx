@@ -89,7 +89,7 @@ export default function InvitationPage() {
 
   return (
     <main className="shell auth-shell">
-      <a className="brand" href="/">🎲 Place D Jeux <span>By Fabulis</span></a>
+      <a className="brand" href="/">Place D Jeux <span>By Fabulis</span></a>
       <section className="auth-card">
         <div className="eyebrow">{recovery?"Réinitialisation du mot de passe":"Invitation"}</div>
         <h1>{recovery?"Choisis un nouveau mot de passe.":"Bienvenue dans l'aventure."}</h1>
@@ -99,7 +99,7 @@ export default function InvitationPage() {
         ) : (
           <>
             <form className="form" onSubmit={submit}>
-              <div className="muted" style={{padding:"10px 12px",borderRadius:10,background:"rgba(255,255,255,0.06)"}}>
+              <div className="account-box">
                 <strong>Identifiant de connexion</strong><br />
                 <span>{email || "Adresse e-mail non disponible"}</span>
               </div>

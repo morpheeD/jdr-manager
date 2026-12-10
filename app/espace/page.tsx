@@ -299,11 +299,11 @@ export default function EspacePage() {
     setBusy(false);if(error)setError(error.message);else{setNotice("Table créée.");setTableProposal("");setOverviewDate(selectedDate);load();}
   }
 
-  if(error && !profile) return <main className="shell"><a className="brand" href="/">🎲 Place D Jeux <span>By Fabulis</span></a><div className="notice">{error}</div><a href="/connexion" className="btn">Se connecter</a></main>;
+  if(error && !profile) return <main className="shell"><a className="brand" href="/">Place D Jeux <span>By Fabulis</span></a><div className="notice">{error}</div><a href="/connexion" className="btn">Se connecter</a></main>;
   if(!profile) return <main className="shell"><p className="muted">Chargement de ton espace…</p></main>;
 
   return <main className="shell">
-    <header className="top"><a className="brand" href="/">🎲 Place D Jeux <span>By Fabulis</span></a><div className="top-actions"><span className="pill">{profile.role==="admin"?"Administrateur":profile.role==="gm"?"Maître du jeu":"Joueur"} · {profile.display_name}</span><button className="btn secondary small" onClick={logout}>Déconnexion</button></div></header>
+    <header className="top"><a className="brand" href="/">Place D Jeux <span>By Fabulis</span></a><div className="top-actions"><span className="pill">{profile.role==="admin"?"Administrateur":profile.role==="gm"?"Maître du jeu":"Joueur"} · {profile.display_name}</span><button className="btn secondary small" onClick={logout}>Déconnexion</button></div></header>
     <div className="dashboard-head"><div><div className="eyebrow">Espace personnel</div><h1>Bienvenue, {profile.display_name}</h1><p className="muted">Voici les sessions et les actions disponibles selon ton rôle.</p></div></div>
     {profile.role!=="admin"&&notice&&<div className="notice">{notice}</div>}{profile.role!=="admin"&&error&&<div className="error">{error}</div>}
 
