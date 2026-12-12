@@ -61,6 +61,11 @@ export default function EspacePage() {
     if (authError || !user) { router.replace("/connexion"); return; }
     const {data:p,error:profileError} = await supabase.from("profiles").select("id,display_name,role,email,is_locked").eq("id",user.id).single();
     if (profileError) { setError("Profil introuvable. Vérifie que le schéma SQL a bien été appliqué."); return; }
+    if (p.is_locked) {
+      await supabase.auth.signOut();
+      router.replace("/connexion?locked=1");
+      return;
+    }
     setProfile(p as Profile);
     if (p.role==="player") {
       const {data:available} = await supabase.rpc("list_open_tables");
