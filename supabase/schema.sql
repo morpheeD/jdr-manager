@@ -454,3 +454,88 @@ end;
 $$;
 revoke all on function public.admin_record_attendance(uuid,text) from public, anon;
 grant execute on function public.admin_record_attendance(uuid,text) to authenticated;
+
+
+-- ---------------------------------------------------------------------------
+-- Durcissement sécurité (OWASP A01/A02) - profils, fonctions et privilèges
+-- Les profils verrouillés ne conservent aucun rôle applicatif actif.
+create or replace function public.current_role()
+returns public.app_role
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.role
+  from public.profiles p
+  where p.id = (select auth.uid())
+    and coalesce(p.is_locked, false) = false
+$$;
+
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.profiles p
+    where p.id = (select auth.uid())
+      and p.role = 'admin'::public.app_role
+      and coalesce(p.is_locked, false) = false
+  )
+$$;
+
+create or replace function public.prevent_self_role_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  actor_role text := coalesce(auth.jwt() ->> 'role', '');
+  actor_is_active_admin boolean;
+begin
+  if actor_role = 'service_role' then
+    return new;
+  end if;
+
+  select exists (
+    select 1 from public.profiles p
+    where p.id = (select auth.uid())
+      and p.role = 'admin'::public.app_role
+      and coalesce(p.is_locked, false) = false
+  ) into actor_is_active_admin;
+
+  if new.role is distinct from old.role and not actor_is_active_admin then
+    raise exception 'Seul un administrateur actif peut modifier un rôle';
+  end if;
+
+  if new.email is distinct from old.email and not actor_is_active_admin then
+    raise exception 'Seul un administrateur actif peut modifier l’adresse e-mail du profil';
+  end if;
+
+  if new.is_locked is distinct from old.is_locked then
+    raise exception 'Le verrouillage des comptes doit passer par le service d’administration';
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke execute on function public.admin_cancel_game_date(uuid) from anon, public;
+grant execute on function public.admin_cancel_game_date(uuid) to authenticated, service_role;
+revoke execute on function public.admin_update_game_date(uuid, text, timestamptz, timestamptz, text, text) from anon, public;
+grant execute on function public.admin_update_game_date(uuid, text, timestamptz, timestamptz, text, text) to authenticated, service_role;
+
+-- Les fonctions trigger ne sont pas des points d'entrée RPC.
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+revoke execute on function public.enforce_table_capacity() from public, anon, authenticated;
+revoke execute on function public.log_registration_change() from public, anon, authenticated;
+revoke execute on function public.prevent_gm_player_same_date() from public, anon, authenticated;
+revoke execute on function public.prevent_self_role_change() from public, anon, authenticated;
+revoke execute on function public.validate_table_gm() from public, anon, authenticated;
+revoke execute on function public.prevent_duplicate_table_for_proposal() from public, anon, authenticated;
+revoke execute on function public.validate_gm_proposal_date() from public, anon, authenticated;
