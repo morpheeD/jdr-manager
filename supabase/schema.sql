@@ -96,6 +96,13 @@ create index registrations_table_status_idx on public.registrations(table_id, st
 create index tables_date_idx on public.game_tables(game_date_id);
 create index proposals_gm_status_idx on public.gm_proposals(gm_id, status);
 create index history_player_date_idx on public.assignment_history(player_id, occurred_at desc);
+create index if not exists assignment_history_actor_id_idx on public.assignment_history(actor_id);
+create index if not exists assignment_history_table_id_idx on public.assignment_history(table_id);
+create index if not exists game_dates_created_by_idx on public.game_dates(created_by);
+create index if not exists game_tables_gm_id_idx on public.game_tables(gm_id);
+create index if not exists game_tables_proposal_id_idx on public.game_tables(proposal_id);
+create index if not exists gm_proposals_reviewed_by_idx on public.gm_proposals(reviewed_by);
+create index if not exists registrations_decided_by_idx on public.registrations(decided_by);
 
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public
@@ -146,23 +153,23 @@ alter table public.game_tables enable row level security;
 alter table public.registrations enable row level security;
 alter table public.assignment_history enable row level security;
 
-create policy "profiles read self or admin" on public.profiles for select
-using (id = auth.uid() or public.is_admin());
-create policy "profiles update self or admin" on public.profiles for update
-using (id = auth.uid() or public.is_admin())
-with check (id = auth.uid() or public.is_admin());
+create policy "profiles read self or admin" on public.profiles for select to authenticated
+using (id = (select auth.uid()) or (select public.is_admin()));
+create policy "profiles update self or admin" on public.profiles for update to authenticated
+using (id = (select auth.uid()) or (select public.is_admin()))
+with check (id = (select auth.uid()) or (select public.is_admin()));
 
-create policy "dates visible to authenticated" on public.game_dates for select
-using (auth.uid() is not null);
-create policy "admin creates dates" on public.game_dates for insert
-with check (public.is_admin());
+create policy "dates visible to authenticated" on public.game_dates for select to authenticated
+using ((select auth.uid()) is not null);
+create policy "admin creates dates" on public.game_dates for insert to authenticated
+with check ((select public.is_admin()));
 
-create policy "proposals read owner or admin" on public.gm_proposals for select
-using (gm_id = auth.uid() or public.is_admin());
-create policy "gm and admin create own proposals" on public.gm_proposals for insert
+create policy "proposals read owner or admin" on public.gm_proposals for select to authenticated
+using (gm_id = (select auth.uid()) or (select public.is_admin()));
+create policy "gm and admin create own proposals" on public.gm_proposals for insert to authenticated
 with check (
-  gm_id=auth.uid()
-  and public.current_role() in ('gm'::public.app_role,'admin'::public.app_role)
+  gm_id=(select auth.uid())
+  and (select public.current_role()) in ('gm'::public.app_role,'admin'::public.app_role)
   and status='pending'::public.proposal_status
 );
 
@@ -194,36 +201,37 @@ create trigger gm_proposal_date_must_be_planned
 before insert or update of preferred_date, status on public.gm_proposals
 for each row execute function public.validate_gm_proposal_date();
 revoke all on function public.validate_gm_proposal_date() from public, anon, authenticated;
-create policy "admin review proposals" on public.gm_proposals for update
-using (public.is_admin()) with check (public.is_admin());
+create policy "admin review proposals" on public.gm_proposals for update to authenticated
+using ((select public.is_admin())) with check ((select public.is_admin()));
 
-create policy "tables visible authenticated" on public.game_tables for select
-using (auth.uid() is not null);
-create policy "admin creates tables" on public.game_tables for insert
-with check (public.is_admin());
+create policy "tables visible to owner gm or admin" on public.game_tables for select to authenticated
+using ((select public.is_admin()) or gm_id=(select auth.uid()));
+create policy "admin creates tables" on public.game_tables for insert to authenticated
+with check ((select public.is_admin()));
 
-create policy "registration visible to player gm or admin" on public.registrations for select
+create policy "registration visible to player gm or admin" on public.registrations for select to authenticated
 using (
-  player_id = auth.uid()
-  or public.is_admin()
-  or exists(select 1 from public.game_tables t where t.id = table_id and t.gm_id = auth.uid())
+  player_id=(select auth.uid())
+  or (select public.is_admin())
+  or exists(select 1 from public.game_tables t where t.id=registrations.table_id and t.gm_id=(select auth.uid()))
 );
-create policy "players gms and admins request own seat" on public.registrations for insert
+create policy "players gms and admins request own seat" on public.registrations for insert to authenticated
 with check (
-  player_id=auth.uid()
-  and public.current_role() in ('player'::public.app_role,'gm'::public.app_role,'admin'::public.app_role)
+  player_id=(select auth.uid())
+  and (select public.current_role()) in ('player'::public.app_role,'gm'::public.app_role,'admin'::public.app_role)
   and status='requested'::public.registration_status
 );
-create policy "player cancels own request" on public.registrations for update
-using (player_id = auth.uid())
-with check (player_id = auth.uid() and status = 'cancelled');
-create policy "admin manages registrations" on public.registrations for all
-using (public.is_admin()) with check (public.is_admin());
+create policy "player cancels own request or admin manages" on public.registrations for update to authenticated
+using (player_id=(select auth.uid()) or (select public.is_admin()))
+with check (
+  (player_id=(select auth.uid()) and status='cancelled'::public.registration_status)
+  or (select public.is_admin())
+);
 
-create policy "history visible to owner or admin" on public.assignment_history for select
-using (player_id = auth.uid() or public.is_admin());
-create policy "admin writes history" on public.assignment_history for insert
-with check (public.is_admin());
+create policy "history visible to owner or admin" on public.assignment_history for select to authenticated
+using (player_id=(select auth.uid()) or (select public.is_admin()));
+create policy "admin writes history" on public.assignment_history for insert to authenticated
+with check ((select public.is_admin()));
 
 -- Après création du premier compte, promouvoir manuellement l'administrateur :
 -- update public.profiles set role = 'admin' where email = 'TON_EMAIL';
@@ -260,8 +268,8 @@ create trigger registration_history_after_change
 after insert or update on public.registrations
 for each row execute procedure public.log_registration_change();
 
-create policy "history no update" on public.assignment_history for update using (false);
-create policy "history no delete" on public.assignment_history for delete using (false);
+create policy "history no update" on public.assignment_history for update to authenticated using (false);
+create policy "history no delete" on public.assignment_history for delete to authenticated using (false);
 
 create or replace function public.enforce_table_capacity()
 returns trigger language plpgsql security definer set search_path = public
@@ -889,6 +897,14 @@ revoke execute on function public.admin_cancel_game_date(uuid) from anon, public
 grant execute on function public.admin_cancel_game_date(uuid) to authenticated, service_role;
 revoke execute on function public.admin_update_game_date(uuid, text, timestamptz, timestamptz, text, text) from anon, public;
 grant execute on function public.admin_update_game_date(uuid, text, timestamptz, timestamptz, text, text) to authenticated, service_role;
+
+-- Functions intentionally exposed only to authenticated users; no anon RPC access.
+revoke all on function public.current_role() from public, anon;
+grant execute on function public.current_role() to authenticated, service_role;
+revoke all on function public.is_admin() from public, anon;
+grant execute on function public.is_admin() to authenticated, service_role;
+revoke all on function public.list_my_registrations_with_attendance() from public, anon;
+grant execute on function public.list_my_registrations_with_attendance() to authenticated, service_role;
 
 -- Les fonctions trigger ne sont pas des points d'entrée RPC.
 revoke execute on function public.handle_new_user() from public, anon, authenticated;
