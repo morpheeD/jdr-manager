@@ -14,7 +14,8 @@ create table public.profiles (
   role public.app_role not null default 'player',
   is_member boolean default null,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  is_locked boolean not null default false
 );
 
 create table public.game_dates (
@@ -23,6 +24,7 @@ create table public.game_dates (
   starts_at timestamptz not null,
   ends_at timestamptz not null,
   location text,
+  referent text,
   notes text,
   status public.session_status not null default 'planning',
   created_by uuid references public.profiles(id),
@@ -487,7 +489,7 @@ begin
   with candidates as (
     select r.player_id, p.display_name,
       count(h.id) filter (where h.action='attended') as attended_count,
-      max(h.occurred_at) filter (where h.action='attended') as last_attended_at,
+      max(hd.starts_at) filter (where h.action='attended') as last_attended_at,
       bool_or(h.action='rejected' and hd.starts_at=previous_date) as rejected_last_time,
       min(r.requested_at) as requested_at
     from public.registrations r
@@ -525,6 +527,143 @@ using (public.is_admin() or gm_id = auth.uid());
 create unique index if not exists assignment_history_one_attendance_per_registration
 on public.assignment_history(registration_id, action)
 where action in ('attended','no_show');
+
+
+-- Player and GM self-service history, including actual attendance.
+create or replace function public.list_my_registrations_with_attendance()
+returns table (
+  id uuid,
+  table_id uuid,
+  status text,
+  requested_at timestamptz,
+  scenario_title text,
+  game_date_title text,
+  starts_at timestamptz,
+  location text,
+  attendance_status text
+)
+language sql
+stable
+security definer
+set search_path = 'public'
+as $
+  select r.id,r.table_id,r.status::text,r.requested_at,
+         t.scenario_title,d.title,d.starts_at,d.location,
+         (
+           select ah.action
+           from public.assignment_history ah
+           where ah.registration_id=r.id
+             and ah.action in ('attended','no_show')
+           order by ah.occurred_at desc
+           limit 1
+         ) as attendance_status
+  from public.registrations r
+  join public.game_tables t on t.id=r.table_id
+  join public.game_dates d on d.id=t.game_date_id
+  where r.player_id=auth.uid()
+  order by d.starts_at desc,r.requested_at desc;
+$;
+revoke all on function public.list_my_registrations_with_attendance() from public, anon;
+grant execute on function public.list_my_registrations_with_attendance() to authenticated;
+
+create or replace function public.admin_update_game_date(
+  target_game_date_id uuid,
+  new_title text,
+  new_starts_at timestamptz,
+  new_ends_at timestamptz,
+  new_location text,
+  new_referent text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = 'public'
+as $
+declare
+  v_old_starts_at timestamptz;
+begin
+  if auth.uid() is null or not exists (
+    select 1 from public.profiles
+    where id=auth.uid() and role='admin' and coalesce(is_locked,false)=false
+  ) then
+    raise exception 'Accès réservé aux administrateurs actifs.';
+  end if;
+  if new_title is null or btrim(new_title)='' then
+    raise exception 'Le nom de la date est obligatoire.';
+  end if;
+  if new_starts_at is null or new_ends_at is null or new_ends_at<=new_starts_at then
+    raise exception 'L’heure de fin doit être postérieure à l’heure de début.';
+  end if;
+
+  select starts_at into v_old_starts_at
+  from public.game_dates
+  where id=target_game_date_id and status<>'cancelled'
+  for update;
+  if not found then raise exception 'Date introuvable ou déjà annulée.'; end if;
+
+  update public.game_dates
+  set title=btrim(new_title),
+      starts_at=new_starts_at,
+      ends_at=new_ends_at,
+      location=nullif(btrim(coalesce(new_location,'')),''),
+      referent=nullif(btrim(coalesce(new_referent,'')),'')
+  where id=target_game_date_id;
+
+  if new_starts_at<>v_old_starts_at then
+    update public.gm_proposals
+    set preferred_date=new_starts_at
+    where preferred_date=v_old_starts_at
+      and status in ('pending','approved');
+  end if;
+  return jsonb_build_object('updated',true);
+end;
+$;
+revoke all on function public.admin_update_game_date(uuid,text,timestamptz,timestamptz,text,text) from public, anon;
+grant execute on function public.admin_update_game_date(uuid,text,timestamptz,timestamptz,text,text) to authenticated, service_role;
+
+create or replace function public.admin_cancel_game_date(target_game_date_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = 'public'
+as $
+declare
+  v_date_status session_status;
+  v_table_count integer:=0;
+  v_registration_count integer:=0;
+begin
+  if auth.uid() is null or not exists (
+    select 1 from public.profiles
+    where id=auth.uid() and role='admin' and coalesce(is_locked,false)=false
+  ) then
+    raise exception 'Accès réservé aux administrateurs actifs.';
+  end if;
+
+  select status into v_date_status
+  from public.game_dates where id=target_game_date_id for update;
+  if not found then raise exception 'Date introuvable.'; end if;
+  if v_date_status='cancelled' then raise exception 'Cette date est déjà annulée.'; end if;
+
+  update public.game_dates set status='cancelled' where id=target_game_date_id;
+  update public.game_tables set status='cancelled'
+  where game_date_id=target_game_date_id and status<>'cancelled';
+  get diagnostics v_table_count=row_count;
+
+  -- registration_history_after_change records each cancellation exactly once.
+  update public.registrations r
+  set status='cancelled'
+  where r.table_id in (select gt.id from public.game_tables gt where gt.game_date_id=target_game_date_id)
+    and r.status in ('requested','accepted','waitlisted');
+  get diagnostics v_registration_count=row_count;
+
+  return jsonb_build_object(
+    'tables_cancelled',v_table_count,
+    'registrations_cancelled',v_registration_count
+  );
+end;
+$;
+revoke all on function public.admin_cancel_game_date(uuid) from public, anon;
+grant execute on function public.admin_cancel_game_date(uuid) to authenticated, service_role;
 
 create or replace function public.admin_record_attendance(
   target_registration_id uuid,
