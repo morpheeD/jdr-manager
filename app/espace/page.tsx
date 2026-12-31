@@ -146,6 +146,7 @@ export default function EspacePage() {
         player_name:r.profiles?.display_name || "Joueur",
         table_name:r.game_tables?.scenario_title || "Table",
         game_date:r.game_tables?.game_dates?.title || "",
+        starts_at:r.game_tables?.game_dates?.starts_at || null,
         game_tables:r.game_tables
       })));
       const {data:hist,error:historyError} = await supabase.from("assignment_history")
@@ -379,6 +380,7 @@ export default function EspacePage() {
   const playerOpenTables = tables.filter(t=>!!t.game_dates?.starts_at && new Date(t.game_dates.starts_at).getTime()>currentTime);
   const adminOpenTables = availableTables.filter(t=>!!t.game_dates?.starts_at && new Date(t.game_dates.starts_at).getTime()>currentTime);
   const gmOpenTables = availableTables.filter(t=>!!t.game_dates?.starts_at && new Date(t.game_dates.starts_at).getTime()>currentTime);
+  const futureDates = dates.filter(d=>new Date(d.starts_at).getTime()>currentTime&&["planning","open"].includes(d.status||"planning"));
   const registrationForTable = (tableId:string) => registrations.find(r=>r.table_id===tableId&&r.player_id===profile?.id);
   const registrationLabel = (status:string) => status==="accepted"?"Déjà accepté":status==="requested"?"Demande envoyée":status==="waitlisted"?"Liste d’attente":status==="rejected"?"Demande refusée":"Demande annulée";
   const playerUpcoming = registrations.filter(r=>r.attendance_status!=="attended" && r.status==="accepted" && !!r.starts_at && new Date(r.starts_at).getTime()>=currentTime);
@@ -408,7 +410,7 @@ export default function EspacePage() {
       <h2 className="section-title">Proposer une partie</h2>
       <form className="card form" onSubmit={createProposal}>
         <label>Nom du scénario<input required value={scenario} onChange={e=>setScenario(e.target.value)} placeholder="La crypte des brumes"/></label>
-        <div className="two-col"><label>Système de jeu<input value={system} onChange={e=>setSystem(e.target.value)} placeholder="D&D 5e, Cthulhu…"/></label><label>Date planifiée<select required value={proposalDate} onChange={e=>setProposalDate(e.target.value)}><option value="">Choisir une date créée par l'administrateur</option>{dates.map(d=><option key={d.id} value={d.id}>{d.title} — {new Date(d.starts_at).toLocaleString("fr-FR")}{d.location?" · "+d.location:""}</option>)}</select></label></div>
+        <div className="two-col"><label>Système de jeu<input value={system} onChange={e=>setSystem(e.target.value)} placeholder="D&D 5e, Cthulhu…"/></label><label>Date planifiée<select required value={proposalDate} onChange={e=>setProposalDate(e.target.value)}><option value="">Choisir une date créée par l'administrateur</option>{futureDates.map(d=><option key={d.id} value={d.id}>{d.title} — {new Date(d.starts_at).toLocaleString("fr-FR")}{d.location?" · "+d.location:""}</option>)}</select></label></div>
         <div className="two-col proposal-fields">
           <label>Nombre maximum de joueurs<input type="number" min="1" max="12" required value={capacity} onChange={e=>setCapacity(e.target.value)}/></label>
           <div className="choice-group">
@@ -426,7 +428,7 @@ export default function EspacePage() {
           <label className="proposal-description">Description<textarea value={description} onChange={e=>setDescription(e.target.value)} placeholder="Pitch, ambiance, niveau requis…"/></label>
         </div>
         <button className="btn" disabled={busy||dates.length===0||!proposalDate}>Envoyer la proposition</button>
-        {dates.length===0&&<p className="muted">Aucune date future n'est planifiée pour le moment. Contacte l'administrateur pour qu'il en crée une.</p>}
+        {futureDates.length===0&&<p className="muted">Aucune date future n'est planifiée pour le moment. Contacte l'administrateur pour qu'il en crée une.</p>}
       </form>
       <p className="muted">Tes propositions restent en attente jusqu'à validation par l'administrateur.</p>
       <h2 className="section-title">Participer à une autre table</h2>
@@ -558,7 +560,7 @@ export default function EspacePage() {
           <label>Date de l'événement
             <select required value={selectedDate} onChange={e=>setSelectedDate(e.target.value)}>
               <option value="">Choisir une date</option>
-              {dates.map(d=><option key={d.id} value={d.id}>{d.title} — {new Date(d.starts_at).toLocaleString("fr-FR")}</option>)}
+              {futureDates.map(d=><option key={d.id} value={d.id}>{d.title} — {new Date(d.starts_at).toLocaleString("fr-FR")}</option>)}
             </select>
           </label>
           <div className="field-summary">
@@ -587,8 +589,8 @@ export default function EspacePage() {
         {registrations.length===0?<p>Aucune demande pour le moment.</p>:registrations.map(r=><div className="list-row" key={r.id}>
           <div><b>{r.player_name}</b><p>{r.table_name} · {r.game_date} · {r.status}</p></div>
           <div className="actions">
-            {r.status==="requested"&&<><button className="btn small" onClick={()=>decide(r.id,"accepted")}>Accepter</button><button className="btn secondary small" onClick={()=>decide(r.id,"rejected")}>Refuser</button><button className="btn secondary small" onClick={()=>decide(r.id,"waitlisted")}>Liste d'attente</button></>}
-            {r.status==="accepted"&&<><button className="btn small" disabled={busy} onClick={()=>markAttendance(r.id,"attended")}>Présent</button><button className="btn secondary small" disabled={busy} onClick={()=>markAttendance(r.id,"no_show")}>Absent</button></>}
+            {r.status==="requested"&&<>{r.starts_at&&new Date(r.starts_at).getTime()>currentTime?<><button className="btn small" disabled={busy} onClick={()=>decide(r.id,"accepted")}>Accepter</button><button className="btn secondary small" disabled={busy} onClick={()=>decide(r.id,"waitlisted")}>Liste d'attente</button></>:<span className="status">Date passée — acceptation fermée</span>}<button className="btn secondary small" disabled={busy} onClick={()=>decide(r.id,"rejected")}>Refuser</button></>}
+            {r.status==="accepted"&&(r.starts_at&&new Date(r.starts_at).getTime()<=currentTime?<><button className="btn small" disabled={busy} onClick={()=>markAttendance(r.id,"attended")}>Présent</button><button className="btn secondary small" disabled={busy} onClick={()=>markAttendance(r.id,"no_show")}>Absent</button></>:<span className="status">Pointage disponible à partir du début</span>)}
           </div>
         </div>)}
       </div>
