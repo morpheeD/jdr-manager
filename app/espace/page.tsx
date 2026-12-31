@@ -310,12 +310,25 @@ export default function EspacePage() {
     const existing=registrations.find(r=>r.table_id===tableId&&r.player_id===profile.id);
     if(existing){setError(existing.status==="accepted"?"Tu es déjà accepté à cette table.":"Tu as déjà une demande ou une décision enregistrée pour cette table.");return;}
     const targetTable=availableTables.find(t=>t.id===tableId) || tables.find(t=>t.id===tableId);
-    if(!targetTable?.game_dates?.starts_at || new Date(targetTable.game_dates.starts_at).getTime()<=Date.now()){
+    const targetStartsAt=targetTable?.game_dates?.starts_at;
+    if(!targetStartsAt || new Date(targetStartsAt).getTime()<=Date.now()){
       setError("Cette date est passée ou a commencé : les inscriptions sont fermées.");
       return;
     }
-    if(profile.role==="admin" && targetTable?.game_dates?.starts_at &&
-      tables.some(t=>t.gm_id===profile.id && t.game_dates?.starts_at===targetTable.game_dates?.starts_at)){
+    const activeStatuses=["requested","accepted","waitlisted"];
+    const alreadyBookedSameDate=registrations.some(registration=>
+      registration.player_id===profile.id &&
+      registration.table_id!==tableId &&
+      activeStatuses.includes(registration.status) &&
+      !!registration.starts_at &&
+      new Date(registration.starts_at).getTime()===new Date(targetStartsAt).getTime()
+    );
+    if(alreadyBookedSameDate){
+      setError("Tu as déjà une inscription active ou en attente sur une autre table à cette date.");
+      return;
+    }
+    if(profile.role==="admin" &&
+      tables.some(t=>t.gm_id===profile.id && t.game_dates?.starts_at===targetStartsAt)){
       setError("Tu ne peux pas t'inscrire comme joueur à cette date : tu es déjà MJ d'une table.");
       return;
     }
