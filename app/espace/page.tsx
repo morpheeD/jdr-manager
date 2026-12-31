@@ -274,6 +274,10 @@ export default function EspacePage() {
     e.preventDefault(); if(!supabase||!profile)return;
     const plannedDate=dates.find(d=>d.id===proposalDate);
     if(!plannedDate){setError("Sélectionne une date planifiée par l'administrateur.");return;}
+    if(new Date(plannedDate.starts_at).getTime()<=Date.now()){
+      setError("Impossible de proposer une partie sur une date passée ou déjà commencée. Sélectionne une autre date.");
+      return;
+    }
     setBusy(true);setNotice("");setError("");
     if(format==="campaign" && (!Number.isInteger(Number(expectedSessions)) || Number(expectedSessions)<2 || Number(expectedSessions)>100)){setError("Indique un nombre de sessions compris entre 2 et 100 pour une campagne.");return;}
     const {error}=await supabase.from("gm_proposals").insert({gm_id:profile.id,preferred_date:plannedDate.starts_at,scenario_title:scenario,system_name:system||null,description:description||null,max_players:Number(capacity),level,format,expected_sessions:format==="campaign"?Number(expectedSessions):null});
@@ -329,7 +333,17 @@ export default function EspacePage() {
     const prop=proposals.find(p=>p.id===tableProposal);
     if(!prop){setError("Sélectionne une proposition validée.");setBusy(false);return;}
     const plannedDate=dates.find(d=>d.id===selectedDate);
-    if(!plannedDate || new Date(plannedDate.starts_at).getTime()!==new Date(prop.preferred_date).getTime()){setError("La date de la table doit correspondre à la date choisie par le MJ dans sa proposition.");setBusy(false);return;}
+    if(!plannedDate || new Date(plannedDate.starts_at).getTime()<=Date.now()){
+      setError("Impossible de créer une table sur une date passée ou déjà commencée.");
+      setBusy(false);
+      return;
+    }
+    if(new Date(prop.preferred_date).getTime()<=Date.now()){
+      setError("Cette proposition concerne une date passée ou déjà commencée. Le MJ doit proposer une nouvelle date.");
+      setBusy(false);
+      return;
+    }
+    if(new Date(plannedDate.starts_at).getTime()!==new Date(prop.preferred_date).getTime()){setError("La date de la table doit correspondre à la date choisie par le MJ dans sa proposition.");setBusy(false);return;}
     const {data:existing,error:existingError}=await supabase.from("game_tables").select("id").eq("proposal_id",prop.id).limit(1);
     if(existingError){setError(existingError.message);setBusy(false);return;}
     if(existing?.length){setError("Une table existe déjà pour cette proposition. Consulte la liste des tables de la date.");setBusy(false);return;}
