@@ -341,10 +341,14 @@ begin
     raise exception 'La date de la table doit correspondre à la date choisie dans la proposition du MJ.';
   end if;
 
-  relationship_changed := tg_op='INSERT'
-    or new.proposal_id is distinct from old.proposal_id
-    or new.game_date_id is distinct from old.game_date_id
-    or new.gm_id is distinct from old.gm_id;
+  if tg_op='INSERT' then
+    relationship_changed:=true;
+  else
+    relationship_changed:=
+      new.proposal_id is distinct from old.proposal_id
+      or new.game_date_id is distinct from old.game_date_id
+      or new.gm_id is distinct from old.gm_id;
+  end if;
 
   if relationship_changed
      and (date_row.starts_at <= now()
