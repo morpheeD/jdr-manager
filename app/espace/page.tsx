@@ -85,7 +85,7 @@ export default function EspacePage() {
     }
     if (p.role==="gm" || p.role==="admin") {
       let dateQuery = supabase.from("game_dates").select("id,title,starts_at,ends_at,location,referent,status").order("starts_at",{ascending:true});
-      if (p.role==="gm") dateQuery = dateQuery.in("status",["planning","open"]).gte("starts_at",new Date().toISOString());
+      if (p.role==="gm") dateQuery = dateQuery.in("status",["planning","open"]).gt("starts_at",new Date().toISOString());
       const {data:ds} = await dateQuery;
       setDates((ds||[]) as GameDate[]);
     }
@@ -245,7 +245,8 @@ export default function EspacePage() {
   }
   async function createDate(e:FormEvent){
     e.preventDefault(); if(!supabase||!profile)return;
-    if (!dateAt || !dateEndAt || new Date(dateEndAt) <= new Date(dateAt)) { setError("L’heure de fin doit être postérieure à l’heure de début."); return; }
+    if (!dateAt || new Date(dateAt).getTime() <= Date.now()) { setError("La date de jeu doit être strictement dans le futur."); return; }
+    if (!dateEndAt || new Date(dateEndAt) <= new Date(dateAt)) { setError("L’heure de fin doit être postérieure à l’heure de début."); return; }
     setBusy(true);setNotice("");setError("");
     const {error}=await supabase.from("game_dates").insert({title:dateTitle,starts_at:new Date(dateAt).toISOString(),ends_at:new Date(dateEndAt).toISOString(),location:dateLocation||null,referent:dateReferent.trim(),created_by:profile.id});
     setBusy(false); if(error)setError(error.message);else{setNotice("Date créée.");setDateTitle("");setDateAt("");setDateEndAt("");setDateLocation("");setDateReferent("");load();}
@@ -256,7 +257,8 @@ export default function EspacePage() {
   }
   async function saveDate(e:FormEvent){
     e.preventDefault();if(!supabase||!editingDateId)return;
-    if(!editDateAt||!editDateEndAt||new Date(editDateEndAt)<=new Date(editDateAt)){setError("L’heure de fin doit être postérieure à l’heure de début.");return;}
+    if(!editDateAt||new Date(editDateAt).getTime()<=Date.now()){setError("Une date active doit rester strictement dans le futur. Tu peux toutefois annuler une date passée.");return;}
+    if(!editDateEndAt||new Date(editDateEndAt)<=new Date(editDateAt)){setError("L’heure de fin doit être postérieure à l’heure de début.");return;}
     setBusy(true);setError("");setNotice("");
     const {error}=await supabase.rpc("admin_update_game_date",{target_game_date_id:editingDateId,new_title:editDateTitle.trim(),new_starts_at:new Date(editDateAt).toISOString(),new_ends_at:new Date(editDateEndAt).toISOString(),new_location:editDateLocation,new_referent:editDateReferent});
     setBusy(false);
@@ -278,8 +280,8 @@ export default function EspacePage() {
       setError("Impossible de proposer une partie sur une date passée ou déjà commencée. Sélectionne une autre date.");
       return;
     }
-    setBusy(true);setNotice("");setError("");
     if(format==="campaign" && (!Number.isInteger(Number(expectedSessions)) || Number(expectedSessions)<2 || Number(expectedSessions)>100)){setError("Indique un nombre de sessions compris entre 2 et 100 pour une campagne.");return;}
+    setBusy(true);setNotice("");setError("");
     const {error}=await supabase.from("gm_proposals").insert({gm_id:profile.id,preferred_date:plannedDate.starts_at,scenario_title:scenario,system_name:system||null,description:description||null,max_players:Number(capacity),level,format,expected_sessions:format==="campaign"?Number(expectedSessions):null});
     setBusy(false);if(error)setError(error.message);else{setNotice(profile.role==="admin"?"Ta proposition est enregistrée. Tu peux la valider dans « Propositions des MJ ».":"Proposition envoyée à l'administrateur.");setScenario("");setSystem("");setDescription("");setProposalDate("");}
   }
@@ -310,7 +312,13 @@ export default function EspacePage() {
     setBusy(false);if(error)setError(error.message);else{setNotice("Décision enregistrée.");load();}
   }
   async function reviewProposal(id:string,status:"approved"|"rejected"){
-    if(!supabase||!profile)return;setBusy(true);setNotice("");setError("");
+    if(!supabase||!profile)return;
+    const target=proposals.find(p=>p.id===id);
+    if(status==="approved" && (!target || new Date(target.preferred_date).getTime()<=Date.now())){
+      setError("Impossible de valider une proposition prévue à une date passée ou déjà commencée.");
+      return;
+    }
+    setBusy(true);setNotice("");setError("");
     const {error}=await supabase.from("gm_proposals").update({status,reviewed_by:profile.id,reviewed_at:new Date().toISOString()}).eq("id",id);
     setBusy(false);if(error)setError(error.message);else{setNotice("Proposition mise à jour.");load();}
   }
@@ -504,14 +512,14 @@ export default function EspacePage() {
       <h2 id="admin-proposals" className="section-title">Propositions des MJ</h2>
       <div className="grid">
         {proposals.length===0&&<div className="card"><p>Aucune proposition reçue.</p></div>}
-        {proposals.map(p=><article className="card" key={p.id}><div className="eyebrow">{p.status}</div><h3>{p.scenario_title}</h3><p>{p.system_name||"Système non précisé"} · MJ : {p.gm?.display_name||"MJ"}</p><p>{new Date(p.preferred_date).toLocaleString("fr-FR")} · {p.max_players} places max.</p><p><b>Niveau :</b> {p.level==="beginner"?"Débutant":p.level==="first_experience"?"Une première expérience est souhaitée":"Expert"} · <b>Format :</b> {p.format==="campaign"?"Campagne":"One-shot"}{p.format==="campaign"&&p.expected_sessions?" · "+p.expected_sessions+" sessions prévues":""}</p>{p.status==="pending"&&<div className="actions"><button className="btn" onClick={()=>reviewProposal(p.id,"approved")}>Valider</button><button className="btn secondary" onClick={()=>reviewProposal(p.id,"rejected")}>Refuser</button></div>}</article>)}
+        {proposals.map(p=><article className="card" key={p.id}><div className="eyebrow">{p.status}</div><h3>{p.scenario_title}</h3><p>{p.system_name||"Système non précisé"} · MJ : {p.gm?.display_name||"MJ"}</p><p>{new Date(p.preferred_date).toLocaleString("fr-FR")} · {p.max_players} places max.</p><p><b>Niveau :</b> {p.level==="beginner"?"Débutant":p.level==="first_experience"?"Une première expérience est souhaitée":"Expert"} · <b>Format :</b> {p.format==="campaign"?"Campagne":"One-shot"}{p.format==="campaign"&&p.expected_sessions?" · "+p.expected_sessions+" sessions prévues":""}</p>{p.status==="pending"&&<div className="actions">{new Date(p.preferred_date).getTime()>currentTime?<button className="btn" disabled={busy} onClick={()=>reviewProposal(p.id,"approved")}>Valider</button>:<span className="status">Date passée — validation impossible</span>}<button className="btn secondary" disabled={busy} onClick={()=>reviewProposal(p.id,"rejected")}>Refuser</button></div>}</article>)}
       </div>
       <h2 id="admin-create-table" className="section-title">Créer une table à partir d'une proposition validée</h2>
       <form className="card form" onSubmit={createTable}>
         <label>Proposition MJ validée
           <select required value={tableProposal} onChange={e=>setTableProposal(e.target.value)}>
             <option value="">Choisir une proposition</option>
-            {proposals.filter(p=>p.status==="approved"&&!tables.some(t=>t.proposal_id===p.id)).map(p=><option key={p.id} value={p.id}>{p.scenario_title} — {p.gm?.display_name||"MJ"}</option>)}
+            {proposals.filter(p=>p.status==="approved"&&new Date(p.preferred_date).getTime()>currentTime&&!tables.some(t=>t.proposal_id===p.id)).map(p=><option key={p.id} value={p.id}>{p.scenario_title} — {p.gm?.display_name||"MJ"}</option>)}
           </select>
         </label>
         <div className="two-col">
