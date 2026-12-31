@@ -307,6 +307,62 @@ before insert or update of gm_id on public.game_tables
 for each row execute function public.validate_table_gm();
 revoke all on function public.validate_table_gm() from public, anon, authenticated;
 
+create or replace function public.validate_game_table_proposal_alignment()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  proposal_row record;
+  date_row record;
+begin
+  if new.proposal_id is null then
+    return new;
+  end if;
+
+  select p.gm_id,p.preferred_date,p.scenario_title,p.system_name,p.description,
+         p.max_players,p.level,p.format,p.expected_sessions,p.status
+    into proposal_row
+  from public.gm_proposals p
+  where p.id=new.proposal_id;
+  if not found then
+    raise exception 'La proposition liée à cette table est introuvable.';
+  end if;
+  if proposal_row.status <> 'approved'::public.proposal_status then
+    raise exception 'Une table ne peut être créée qu’à partir d’une proposition validée.';
+  end if;
+
+  select d.starts_at,d.status into date_row
+  from public.game_dates d
+  where d.id=new.game_date_id;
+  if not found
+     or date_row.starts_at <> proposal_row.preferred_date
+     or date_row.starts_at <= now()
+     or date_row.status not in ('planning'::public.session_status,'open'::public.session_status) then
+    raise exception 'La date de la table doit être la date future et active choisie dans la proposition du MJ.';
+  end if;
+
+  if new.gm_id is distinct from proposal_row.gm_id
+     or new.scenario_title is distinct from proposal_row.scenario_title
+     or new.system_name is distinct from proposal_row.system_name
+     or new.description is distinct from proposal_row.description
+     or new.capacity is distinct from proposal_row.max_players
+     or new.level is distinct from proposal_row.level
+     or new.format is distinct from proposal_row.format
+     or new.expected_sessions is distinct from proposal_row.expected_sessions then
+    raise exception 'Les informations de la table doivent correspondre à la proposition validée du MJ.';
+  end if;
+  return new;
+end;
+$;
+
+create trigger game_tables_match_approved_proposal
+before insert or update of proposal_id,game_date_id,gm_id,scenario_title,system_name,description,capacity,level,format,expected_sessions
+on public.game_tables
+for each row execute function public.validate_game_table_proposal_alignment();
+revoke all on function public.validate_game_table_proposal_alignment() from public, anon, authenticated;
+
 create or replace function public.validate_game_date_future()
 returns trigger language plpgsql security definer set search_path = ''
 as $$
