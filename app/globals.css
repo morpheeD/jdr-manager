@@ -2,18 +2,20 @@
 
 :root {
   color-scheme: light;
-  --paper: #f3ede1;
-  --paper-raised: #fbf7ee;
-  --paper-sunk: #ebe3d4;
-  --ink: #221e1a;
-  --ink-soft: #5f564b;
-  --ink-faint: #8a8072;
-  --rule: #d8ccb8;
-  --rule-strong: #b9a98e;
-  --accent: #8d2f1f;
-  --accent-tint: #f0e0d9;
-  --ok: #2f5647;
+  --paper: #f1ede4;
+  --paper-raised: #fbf9f4;
+  --paper-sunk: #e9e3d8;
+  --ink: #39352f;
+  --ink-soft: #746d62;
+  --ink-faint: #898174;
+  --rule: #d9d0c0;
+  --rule-strong: #b9aa91;
+  --accent: #a88b58;
+  --accent-tint: #f1eadc;
+  --ok: #456b55;
   --bad: #8d2f1f;
+  --button-bg: #234536;
+  --button-hover: #1b392d;
 }
 
 * { box-sizing: border-box; }
@@ -212,10 +214,10 @@ h1, h2, h3 {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border: 1px solid var(--ink);
+  border: 1px solid var(--button-bg);
   border-radius: 2px;
   padding: 13px 22px;
-  background: var(--ink);
+  background: var(--button-bg);
   color: var(--paper-raised);
   font-family: 'Karla', sans-serif;
   font-size: 11px;
@@ -228,8 +230,8 @@ h1, h2, h3 {
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--button-hover);
+  border-color: var(--button-hover);
   color: #fdf8f0;
 }
 
@@ -260,7 +262,7 @@ h1, h2, h3 {
 .card {
   background: var(--paper-raised);
   border: 1px solid var(--rule);
-  border-top: 2px solid var(--ink);
+  border-top: 2px solid var(--accent);
   border-radius: 2px;
   padding: 24px;
 }
@@ -351,7 +353,7 @@ h1, h2, h3 {
   margin-top: 52px;
   padding: 34px;
   border: 1px solid var(--rule);
-  border-top: 2px solid var(--ink);
+  border-top: 2px solid var(--accent);
   border-radius: 2px;
   background: var(--paper-raised);
 }
@@ -575,7 +577,7 @@ h1, h2, h3 {
   margin: 20px 0 6px;
   padding: 14px 18px;
   background: var(--paper-raised);
-  box-shadow: 0 3px 0 rgba(34, 30, 26, .06);
+  box-shadow: 0 3px 0 rgba(57, 53, 47, .05);
 }
 
 .admin-menu summary {
@@ -724,7 +726,7 @@ h1, h2, h3 {
   position: relative;
   background: linear-gradient(155deg, #fffdf8 0%, var(--paper-raised) 72%, #f5eee2 100%);
   border: 1px solid #d5c7b1;
-  border-top: 3px solid #75634c;
+  border-top: 3px solid var(--accent);
   border-radius: 5px;
   box-shadow:
     0 2px 3px rgba(48, 37, 24, .05),
@@ -734,7 +736,7 @@ h1, h2, h3 {
 }
 .shell:has(.admin-menu) article.card:hover {
   transform: translateY(-3px);
-  border-top-color: var(--accent);
+  border-top-color: #8f7549;
   box-shadow:
     0 3px 6px rgba(48, 37, 24, .07),
     0 13px 25px rgba(48, 37, 24, .12),
