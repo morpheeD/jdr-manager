@@ -330,8 +330,9 @@ export default function EspacePage() {
   async function reviewProposal(id:string,status:"approved"|"rejected"){
     if(!supabase||!profile)return;
     const target=proposals.find(p=>p.id===id);
-    if(status==="approved" && (!target || new Date(target.preferred_date).getTime()<=Date.now())){
-      setError("Impossible de valider une proposition prévue à une date passée ou déjà commencée.");
+    const targetDateIsActive=!!target&&dates.some(d=>["planning","open"].includes(d.status||"planning")&&new Date(d.starts_at).getTime()>Date.now()&&new Date(d.starts_at).getTime()===new Date(target.preferred_date).getTime());
+    if(status==="approved" && !targetDateIsActive){
+      setError("Impossible de valider cette proposition : sa date est passée, annulée ou indisponible.");
       return;
     }
     setBusy(true);setNotice("");setError("");
@@ -356,8 +357,8 @@ export default function EspacePage() {
     e.preventDefault();if(!supabase||!profile)return;setBusy(true);setNotice("");setError("");
     const prop=proposals.find(p=>p.id===tableProposal);
     if(!prop){setError("Sélectionne une proposition validée.");setBusy(false);return;}
-    const plannedDate=dates.find(d=>d.id===selectedDate);
-    if(!plannedDate || new Date(plannedDate.starts_at).getTime()<=Date.now()){
+    const plannedDate=futureDates.find(d=>d.id===selectedDate);
+    if(!plannedDate){
       setError("Impossible de créer une table sur une date passée ou déjà commencée.");
       setBusy(false);
       return;
@@ -548,14 +549,14 @@ export default function EspacePage() {
       <h2 id="admin-proposals" className="section-title">Propositions des MJ</h2>
       <div className="grid">
         {proposals.length===0&&<div className="card"><p>Aucune proposition reçue.</p></div>}
-        {proposals.map(p=><article className="card" key={p.id}><div className="eyebrow">{proposalStatusLabel(p.status)}</div><h3>{p.scenario_title}</h3><p>{p.system_name||"Système non précisé"} · MJ : {p.gm?.display_name||"MJ"}</p><p>{new Date(p.preferred_date).toLocaleString("fr-FR")} · {p.max_players} places max.</p><p><b>Niveau :</b> {p.level==="beginner"?"Débutant":p.level==="first_experience"?"Une première expérience est souhaitée":"Expert"} · <b>Format :</b> {p.format==="campaign"?"Campagne":"One-shot"}{p.format==="campaign"&&p.expected_sessions?" · "+p.expected_sessions+" sessions prévues":""}</p>{p.status==="pending"&&<div className="actions">{new Date(p.preferred_date).getTime()>currentTime?<button className="btn" disabled={busy} onClick={()=>reviewProposal(p.id,"approved")}>Valider</button>:<span className="status">Date passée — validation impossible</span>}<button className="btn secondary" disabled={busy} onClick={()=>reviewProposal(p.id,"rejected")}>Refuser</button></div>}</article>)}
+        {proposals.map(p=><article className="card" key={p.id}><div className="eyebrow">{proposalStatusLabel(p.status)}</div><h3>{p.scenario_title}</h3><p>{p.system_name||"Système non précisé"} · MJ : {p.gm?.display_name||"MJ"}</p><p>{new Date(p.preferred_date).toLocaleString("fr-FR")} · {p.max_players} places max.</p><p><b>Niveau :</b> {p.level==="beginner"?"Débutant":p.level==="first_experience"?"Une première expérience est souhaitée":"Expert"} · <b>Format :</b> {p.format==="campaign"?"Campagne":"One-shot"}{p.format==="campaign"&&p.expected_sessions?" · "+p.expected_sessions+" sessions prévues":""}</p>{p.status==="pending"&&<div className="actions">{futureDates.some(d=>new Date(d.starts_at).getTime()===new Date(p.preferred_date).getTime())?<button className="btn" disabled={busy} onClick={()=>reviewProposal(p.id,"approved")}>Valider</button>:<span className="status">Date passée, annulée ou indisponible — validation impossible</span>}<button className="btn secondary" disabled={busy} onClick={()=>reviewProposal(p.id,"rejected")}>Refuser</button></div>}</article>)}
       </div>
       <h2 id="admin-create-table" className="section-title">Créer une table à partir d'une proposition validée</h2>
       <form className="card form" onSubmit={createTable}>
         <label>Proposition MJ validée
           <select required value={tableProposal} onChange={e=>setTableProposal(e.target.value)}>
             <option value="">Choisir une proposition</option>
-            {proposals.filter(p=>p.status==="approved"&&new Date(p.preferred_date).getTime()>currentTime&&!tables.some(t=>t.proposal_id===p.id)).map(p=><option key={p.id} value={p.id}>{p.scenario_title} — {p.gm?.display_name||"MJ"}</option>)}
+            {proposals.filter(p=>p.status==="approved"&&futureDates.some(d=>new Date(d.starts_at).getTime()===new Date(p.preferred_date).getTime())&&!tables.some(t=>t.proposal_id===p.id)).map(p=><option key={p.id} value={p.id}>{p.scenario_title} — {p.gm?.display_name||"MJ"}</option>)}
           </select>
         </label>
         <div className="two-col">
