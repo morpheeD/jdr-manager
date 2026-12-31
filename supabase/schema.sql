@@ -767,6 +767,10 @@ begin
     raise exception 'Seul un administrateur actif peut modifier l’adresse e-mail du profil';
   end if;
 
+  if new.is_member is distinct from old.is_member and not actor_is_active_admin then
+    raise exception 'Seul un administrateur actif peut modifier le statut d’adhésion';
+  end if;
+
   if new.is_locked is distinct from old.is_locked then
     raise exception 'Le verrouillage des comptes doit passer par le service d’administration';
   end if;
