@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
-type Profile = { id:string; display_name:string; role:"player"|"gm"|"admin"; email:string|null; is_locked:boolean };
+type Profile = { id:string; display_name:string; role:"player"|"gm"|"admin"; email:string|null; is_locked:boolean; is_member:boolean|null };
 type GameDate = { id:string; title:string; starts_at:string; ends_at:string; location:string|null; referent:string|null; status?:string };
 type TableRow = { id:string; gm_id?:string; proposal_id?:string|null; game_date_id?:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; level:string; format:string; expected_sessions:number|null; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
 type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; level:string; format:string; expected_sessions:number|null; status:string; gm:{display_name:string}|null };
@@ -59,7 +59,7 @@ export default function EspacePage() {
     if (!supabase) { setError("Supabase n'est pas configuré. Ajoute les clés dans .env.local."); return; }
     const {data:{user},error:authError} = await supabase.auth.getUser();
     if (authError || !user) { router.replace("/connexion"); return; }
-    const {data:p,error:profileError} = await supabase.from("profiles").select("id,display_name,role,email,is_locked").eq("id",user.id).single();
+    const {data:p,error:profileError} = await supabase.from("profiles").select("id,display_name,role,email,is_locked,is_member").eq("id",user.id).single();
     if (profileError) { setError("Profil introuvable. Vérifie que le schéma SQL a bien été appliqué."); return; }
     if (p.is_locked) {
       await supabase.auth.signOut();
@@ -191,6 +191,15 @@ export default function EspacePage() {
     const {error}=await supabase.from("profiles").update({role}).eq("id",userId);
     setBusy(false);
     if(error)setError(error.message);else{setNotice("Rôle mis à jour.");load();}
+  }
+  async function changeMembership(userId:string,value:string){
+    if(!supabase||busy)return;
+    setBusy(true);setNotice("");setError("");
+    const is_member=value===""?null:value==="true";
+    const {error}=await supabase.from("profiles").update({is_member}).eq("id",userId);
+    setBusy(false);
+    if(error)setError("Impossible de mettre à jour l'adhésion : "+error.message);
+    else{setNotice("Statut d'adhésion mis à jour.");load();}
   }
   async function lockUser(userId:string,locked:boolean){
     if(!supabase||busy)return;
@@ -427,6 +436,9 @@ export default function EspacePage() {
       <div className="card"><h3>Comptes existants</h3>
         {users.map(u=><div className="list-row" key={u.id}><div><b>{u.display_name}</b><p>{u.email||"E-mail non renseigné"}</p><p className={u.is_locked?"user-lock-status is-locked":"user-lock-status"}>{u.is_locked?"Compte verrouillé":"Compte actif"}</p></div>
           <div className="actions">
+            <select aria-label={"Statut d'adhésion de "+u.display_name} value={u.is_member===null?"":String(u.is_member)} disabled={busy} onChange={e=>changeMembership(u.id,e.target.value)}>
+              <option value="">Adhésion à renseigner</option><option value="true">Adhérent</option><option value="false">Non adhérent</option>
+            </select>
             <select aria-label={"Rôle de "+u.display_name} value={u.role} disabled={busy||u.id===profile.id||u.is_locked} onChange={e=>changeUserRole(u.id,e.target.value as "player"|"gm"|"admin")}>
               <option value="player">Joueur</option><option value="gm">MJ</option><option value="admin">Admin</option>
             </select>
