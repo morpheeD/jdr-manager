@@ -89,6 +89,18 @@ export default function EspacePage() {
       const {data:ds} = await dateQuery;
       setDates((ds||[]) as GameDate[]);
     }
+    if (p.role==="gm") {
+      const {data:available,error:availableError} = await supabase.rpc("list_open_tables");
+      if (availableError) setError("Impossible de charger les tables ouvertes : "+availableError.message);
+      const {data:gmTables} = await supabase.from("game_tables").select("game_dates(starts_at)").eq("gm_id",user.id).in("status",["open","planning","full"]);
+      const datesWhereGmIsGM = new Set((gmTables||[]).map((table:any)=>table.game_dates?.starts_at).filter(Boolean));
+      setAvailableTables((available||[]).filter((row:any)=>new Date(row.starts_at).getTime()>Date.now()&&!datesWhereGmIsGM.has(row.starts_at)).map((row:any)=>({
+        id:row.table_id,scenario_title:row.scenario_title,system_name:row.system_name,description:row.description,
+        capacity:row.capacity,seats_remaining:Number(row.seats_remaining),level:row.level,format:row.format,
+        expected_sessions:row.expected_sessions,status:"open",
+        game_dates:{title:row.session_title,starts_at:row.starts_at,location:row.location},gm:null
+      })) as TableRow[]);
+    }
     if (p.role==="admin") {
       const {data:available,error:availableError} = await supabase.rpc("list_open_tables");
       if (availableError) setError("Impossible de charger les tables ouvertes : "+availableError.message);
@@ -116,7 +128,7 @@ export default function EspacePage() {
       const {data:pr} = await supabase.from("gm_proposals").select("id,gm_id,scenario_title,system_name,preferred_date,max_players,level,format,expected_sessions,status,gm:profiles!gm_proposals_gm_id_fkey(display_name)").order("created_at",{ascending:false});
       setProposals((pr||[]) as unknown as Proposal[]);
     }
-    if (p.role==="player") {
+    if (p.role==="player" || p.role==="gm") {
       const {data:r,error:registrationError} = await supabase.rpc("list_my_registrations_with_attendance");
       if (registrationError) setError("Impossible de charger tes demandes : "+registrationError.message);
       setRegistrations((r||[]).map((row:any)=>({...row,player_id:user.id})) as Registration[]);
@@ -287,8 +299,8 @@ export default function EspacePage() {
   }
   async function register(tableId:string){
     if(!supabase||!profile)return;
-    const existing=registrations.find(r=>r.table_id===tableId&&r.player_id===profile.id&&r.status==="accepted");
-    if(existing){setError("Tu es déjà accepté à cette table.");return;}
+    const existing=registrations.find(r=>r.table_id===tableId&&r.player_id===profile.id);
+    if(existing){setError(existing.status==="accepted"?"Tu es déjà accepté à cette table.":"Tu as déjà une demande ou une décision enregistrée pour cette table.");return;}
     const targetTable=availableTables.find(t=>t.id===tableId) || tables.find(t=>t.id===tableId);
     if(!targetTable?.game_dates?.starts_at || new Date(targetTable.game_dates.starts_at).getTime()<=Date.now()){
       setError("Cette date est passée ou a commencé : les inscriptions sont fermées.");
@@ -300,9 +312,9 @@ export default function EspacePage() {
       return;
     }
     setBusy(true);setNotice("");setError("");
-    const {data:alreadyAccepted,error:checkError}=await supabase.from("registrations").select("id").eq("table_id",tableId).eq("player_id",profile.id).eq("status","accepted").maybeSingle();
+    const {data:existingRegistration,error:checkError}=await supabase.from("registrations").select("id,status").eq("table_id",tableId).eq("player_id",profile.id).maybeSingle();
     if(checkError){setBusy(false);setError(checkError.message);return;}
-    if(alreadyAccepted){setBusy(false);setError("Tu es déjà accepté à cette table.");await load();return;}
+    if(existingRegistration){setBusy(false);setError(existingRegistration.status==="accepted"?"Tu es déjà accepté à cette table.":"Tu as déjà une demande ou une décision enregistrée pour cette table.");await load();return;}
     const {error}=await supabase.from("registrations").insert({table_id:tableId,player_id:profile.id});
     setBusy(false);if(error)setError(error.message);else{setNotice("Demande d'inscription envoyée.");load();}
   }
