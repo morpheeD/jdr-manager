@@ -431,12 +431,14 @@ returns table (
   player_name text,
   status text,
   requested_at timestamptz,
-  game_date text
+  game_date text,
+  game_starts_at timestamptz,
+  game_location text
 )
 language plpgsql
 security definer
 set search_path = public
-as $$
+as $
 begin
   if auth.uid() is null or public.current_role() not in ('gm','admin') then
     raise exception 'Accès réservé aux MJ et administrateurs';
@@ -444,7 +446,7 @@ begin
 
   return query
   select r.id, t.id, t.scenario_title, p.display_name, r.status::text,
-         r.requested_at, d.title
+         r.requested_at, d.title, d.starts_at, d.location
   from public.registrations r
   join public.game_tables t on t.id = r.table_id
   join public.profiles p on p.id = r.player_id
