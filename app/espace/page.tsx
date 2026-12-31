@@ -7,7 +7,7 @@ import { supabase } from "@/lib/supabase";
 type Profile = { id:string; display_name:string; role:"player"|"gm"|"admin"; email:string|null; is_locked:boolean; is_member:boolean|null };
 type GameDate = { id:string; title:string; starts_at:string; ends_at:string; location:string|null; referent:string|null; status?:string };
 type TableRow = { id:string; gm_id?:string; proposal_id?:string|null; game_date_id?:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; level:string; format:string; expected_sessions:number|null; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
-type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; level:string; format:string; expected_sessions:number|null; status:string; gm:{display_name:string}|null };
+type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; description:string|null; preferred_date:string; max_players:number; level:string; format:string; expected_sessions:number|null; status:string; gm:{display_name:string}|null };
 type Registration = { id:string; player_id?:string; status:string; attendance_status?:string|null; requested_at:string; player_name?:string; table_name?:string; gm_name?:string; game_date?:string; table_id?:string; scenario_title?:string|null; game_date_title?:string|null; starts_at?:string|null; location?:string|null; game_tables?:{scenario_title:string;capacity:number;game_dates:{starts_at:string;title:string;location:string|null}|null}|null };
 type RosterEntry = { registration_id:string; table_id:string; scenario_title:string; player_name:string; status:string; requested_at:string; game_date:string; game_starts_at:string; game_location:string|null };
 type HistoryEntry = { id:string; registration_id:string|null; table_id:string|null; player_id:string; action:string; reason:string|null; occurred_at:string; player_name:string; scenario_title:string|null; date_title:string|null; game_starts_at:string|null; gm_name:string|null };
@@ -125,7 +125,7 @@ export default function EspacePage() {
       setUsers((people||[]) as Profile[]);
     }
     if (p.role==="admin") {
-      const {data:pr} = await supabase.from("gm_proposals").select("id,gm_id,scenario_title,system_name,preferred_date,max_players,level,format,expected_sessions,status,gm:profiles!gm_proposals_gm_id_fkey(display_name)").order("created_at",{ascending:false});
+      const {data:pr} = await supabase.from("gm_proposals").select("id,gm_id,scenario_title,system_name,description,preferred_date,max_players,level,format,expected_sessions,status,gm:profiles!gm_proposals_gm_id_fkey(display_name)").order("created_at",{ascending:false});
       setProposals((pr||[]) as unknown as Proposal[]);
     }
     if (p.role==="player" || p.role==="gm") {
@@ -372,7 +372,7 @@ export default function EspacePage() {
     const {data:existing,error:existingError}=await supabase.from("game_tables").select("id").eq("proposal_id",prop.id).limit(1);
     if(existingError){setError(existingError.message);setBusy(false);return;}
     if(existing?.length){setError("Une table existe déjà pour cette proposition. Consulte la liste des tables de la date.");setBusy(false);return;}
-    const {error}=await supabase.from("game_tables").insert({game_date_id:selectedDate,proposal_id:prop.id,gm_id:prop.gm_id,scenario_title:prop.scenario_title,system_name:prop.system_name,capacity:prop.max_players,status:"open",level:prop.level,format:prop.format,expected_sessions:prop.expected_sessions});
+    const {error}=await supabase.from("game_tables").insert({game_date_id:selectedDate,proposal_id:prop.id,gm_id:prop.gm_id,scenario_title:prop.scenario_title,system_name:prop.system_name,description:prop.description,capacity:prop.max_players,status:"open",level:prop.level,format:prop.format,expected_sessions:prop.expected_sessions});
     setBusy(false);if(error)setError(error.message);else{setNotice("Table créée.");setTableProposal("");setOverviewDate(selectedDate);load();}
   }
 
