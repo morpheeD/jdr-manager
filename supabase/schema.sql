@@ -154,8 +154,8 @@ with check (id = auth.uid() or public.is_admin());
 
 create policy "dates visible to authenticated" on public.game_dates for select
 using (auth.uid() is not null);
-create policy "dates admin manage" on public.game_dates for all
-using (public.is_admin()) with check (public.is_admin());
+create policy "admin creates dates" on public.game_dates for insert
+with check (public.is_admin());
 
 create policy "proposals read owner or admin" on public.gm_proposals for select
 using (gm_id = auth.uid() or public.is_admin());
@@ -199,8 +199,8 @@ using (public.is_admin()) with check (public.is_admin());
 
 create policy "tables visible authenticated" on public.game_tables for select
 using (auth.uid() is not null);
-create policy "admin manages tables" on public.game_tables for all
-using (public.is_admin()) with check (public.is_admin());
+create policy "admin creates tables" on public.game_tables for insert
+with check (public.is_admin());
 
 create policy "registration visible to player gm or admin" on public.registrations for select
 using (
