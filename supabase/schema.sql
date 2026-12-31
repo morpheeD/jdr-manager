@@ -312,10 +312,11 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   proposal_row record;
   date_row record;
+  relationship_changed boolean;
 begin
   if new.proposal_id is null then
     return new;
@@ -336,11 +337,19 @@ begin
   select d.starts_at,d.status into date_row
   from public.game_dates d
   where d.id=new.game_date_id;
-  if not found
-     or date_row.starts_at <> proposal_row.preferred_date
-     or date_row.starts_at <= now()
-     or date_row.status not in ('planning'::public.session_status,'open'::public.session_status) then
-    raise exception 'La date de la table doit être la date future et active choisie dans la proposition du MJ.';
+  if not found or date_row.starts_at <> proposal_row.preferred_date then
+    raise exception 'La date de la table doit correspondre à la date choisie dans la proposition du MJ.';
+  end if;
+
+  relationship_changed := tg_op='INSERT'
+    or new.proposal_id is distinct from old.proposal_id
+    or new.game_date_id is distinct from old.game_date_id
+    or new.gm_id is distinct from old.gm_id;
+
+  if relationship_changed
+     and (date_row.starts_at <= now()
+       or date_row.status not in ('planning'::public.session_status,'open'::public.session_status)) then
+    raise exception 'Une table ne peut être créée ou déplacée que sur une date future et active.';
   end if;
 
   if new.gm_id is distinct from proposal_row.gm_id
@@ -355,8 +364,7 @@ begin
   end if;
   return new;
 end;
-$;
-
+$$;
 create trigger game_tables_match_approved_proposal
 before insert or update of proposal_id,game_date_id,gm_id,scenario_title,system_name,description,capacity,level,format,expected_sessions
 on public.game_tables
