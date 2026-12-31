@@ -328,20 +328,29 @@ revoke all on function public.validate_game_date_future() from public, anon, aut
 
 create or replace function public.validate_game_table_future_date()
 returns trigger language plpgsql security definer set search_path = ''
-as $
+as $$
+declare
+  is_future_active_date boolean;
 begin
-  if new.status in ('planning'::public.session_status,'open'::public.session_status,'full'::public.session_status)
-     and not exists (
-       select 1 from public.game_dates d
-       where d.id=new.game_date_id
-         and d.status in ('planning'::public.session_status,'open'::public.session_status)
-         and d.starts_at>now()
-     ) then
-    raise exception 'Impossible de créer ou ouvrir une table sur une date passée ou déjà commencée.';
+  select exists (
+    select 1 from public.game_dates d
+    where d.id=new.game_date_id
+      and d.status in ('planning'::public.session_status,'open'::public.session_status)
+      and d.starts_at>now()
+  ) into is_future_active_date;
+
+  if tg_op='INSERT' and not is_future_active_date then
+    raise exception 'Impossible de créer une table sur une date passée, commencée ou fermée.';
+  end if;
+  if tg_op='UPDATE'
+     and (new.status in ('planning'::public.session_status,'open'::public.session_status,'full'::public.session_status)
+          or new.game_date_id is distinct from old.game_date_id)
+     and not is_future_active_date then
+    raise exception 'Impossible de déplacer ou ouvrir une table sur une date passée, commencée ou fermée.';
   end if;
   return new;
 end;
-$;
+$$;
 create trigger game_tables_future_date_only
 before insert or update of game_date_id,status on public.game_tables
 for each row execute function public.validate_game_table_future_date();
@@ -548,10 +557,10 @@ begin
     raise exception 'Le pointage est disponible à partir du début de la séance.';
   end if;
 
-  insert into public.assignment_history(registration_id,table_id,player_id,action,actor_id)
-  values(reg.id,reg.table_id,reg.player_id,attendance_action,auth.uid())
+  insert into public.assignment_history(registration_id,table_id,player_id,action,actor_id,occurred_at)
+  values(reg.id,reg.table_id,reg.player_id,attendance_action,auth.uid(),clock_timestamp())
   on conflict (registration_id,action) where action in ('attended','no_show')
-  do update set occurred_at=excluded.occurred_at,actor_id=excluded.actor_id;
+  do update set occurred_at=clock_timestamp(),actor_id=excluded.actor_id;
 end;
 $$;
 revoke all on function public.admin_record_attendance(uuid,text) from public, anon;
