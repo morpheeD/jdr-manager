@@ -913,6 +913,7 @@ revoke execute on function public.log_registration_change() from public, anon, a
 revoke execute on function public.prevent_gm_player_same_date() from public, anon, authenticated;
 revoke execute on function public.prevent_self_role_change() from public, anon, authenticated;
 revoke execute on function public.validate_table_gm() from public, anon, authenticated;
+revoke execute on function public.validate_game_table_proposal_alignment() from public, anon, authenticated;
 revoke execute on function public.validate_game_date_future() from public, anon, authenticated;
 revoke execute on function public.validate_game_table_future_date() from public, anon, authenticated;
 revoke execute on function public.prevent_registration_for_past_game_date() from public, anon, authenticated;
