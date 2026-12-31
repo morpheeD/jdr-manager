@@ -12,6 +12,7 @@ create table public.profiles (
   display_name text not null,
   email text,
   role public.app_role not null default 'player',
+  is_member boolean default null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
