@@ -8,7 +8,7 @@ type Profile = { id:string; display_name:string; role:"player"|"gm"|"admin"; ema
 type GameDate = { id:string; title:string; starts_at:string; ends_at:string; location:string|null; referent:string|null; status?:string };
 type TableRow = { id:string; gm_id?:string; proposal_id?:string|null; game_date_id?:string; seats_remaining?:number; scenario_title:string; system_name:string|null; description:string|null; capacity:number; status:string; level:string; format:string; expected_sessions:number|null; game_dates:{title:string;starts_at:string;location:string|null}|null; gm:{display_name:string}|null };
 type Proposal = { id:string; gm_id:string; scenario_title:string; system_name:string|null; preferred_date:string; max_players:number; level:string; format:string; expected_sessions:number|null; status:string; gm:{display_name:string}|null };
-type Registration = { id:string; player_id?:string; status:string; requested_at:string; player_name?:string; table_name?:string; gm_name?:string; game_date?:string; table_id?:string; scenario_title?:string|null; game_date_title?:string|null; starts_at?:string|null; location?:string|null; game_tables?:{scenario_title:string;capacity:number;game_dates:{starts_at:string;title:string;location:string|null}|null}|null };
+type Registration = { id:string; player_id?:string; status:string; attendance_status?:string|null; requested_at:string; player_name?:string; table_name?:string; gm_name?:string; game_date?:string; table_id?:string; scenario_title?:string|null; game_date_title?:string|null; starts_at?:string|null; location?:string|null; game_tables?:{scenario_title:string;capacity:number;game_dates:{starts_at:string;title:string;location:string|null}|null}|null };
 type RosterEntry = { registration_id:string; table_id:string; scenario_title:string; player_name:string; status:string; requested_at:string; game_date:string; game_starts_at:string; game_location:string|null };
 type HistoryEntry = { id:string; registration_id:string|null; table_id:string|null; player_id:string; action:string; reason:string|null; occurred_at:string; player_name:string; scenario_title:string|null; date_title:string|null; game_starts_at:string|null; gm_name:string|null };
 
@@ -69,7 +69,7 @@ export default function EspacePage() {
     setProfile(p as Profile);
     if (p.role==="player") {
       const {data:available} = await supabase.rpc("list_open_tables");
-      setTables((available||[]).map((row:any)=>({
+      setTables((available||[]).filter((row:any)=>new Date(row.starts_at).getTime()>=Date.now()).map((row:any)=>({
         id:row.table_id, scenario_title:row.scenario_title, system_name:row.system_name,
         description:row.description, capacity:row.capacity, seats_remaining:Number(row.seats_remaining),
         level:row.level, format:row.format, expected_sessions:row.expected_sessions,
@@ -116,7 +116,7 @@ export default function EspacePage() {
       setProposals((pr||[]) as unknown as Proposal[]);
     }
     if (p.role==="player") {
-      const {data:r,error:registrationError} = await supabase.rpc("list_my_registrations");
+      const {data:r,error:registrationError} = await supabase.rpc("list_my_registrations_with_attendance");
       if (registrationError) setError("Impossible de charger tes demandes : "+registrationError.message);
       setRegistrations((r||[]).map((row:any)=>({...row,player_id:user.id})) as Registration[]);
     }
@@ -328,6 +328,9 @@ export default function EspacePage() {
 
   if(error && !profile) return <main className="shell"><a className="brand" href="/">Place D Jeux <span>By Fabulis</span></a><div className="notice">{error}</div><a href="/connexion" className="btn">Se connecter</a></main>;
   if(!profile) return <main className="shell"><p className="muted">Chargement de ton espace…</p></main>;
+  const playerUpcoming = registrations.filter(r=>r.attendance_status!=="attended" && r.status==="accepted" && !!r.starts_at && new Date(r.starts_at).getTime()>=Date.now());
+  const playerPlayed = registrations.filter(r=>r.attendance_status==="attended");
+  const playerOtherRequests = registrations.filter(r=>r.attendance_status!=="attended" && !(r.status==="accepted" && !!r.starts_at && new Date(r.starts_at).getTime()>=Date.now()));
 
   return <main className="shell">
     <header className="top"><a className="brand" href="/">Place D Jeux <span>By Fabulis</span></a><div className="top-actions"><span className="pill">{profile.role==="admin"?"Administrateur":profile.role==="gm"?"Maître du jeu":"Joueur"} · {profile.display_name}</span><button className="btn secondary small" onClick={logout}>Déconnexion</button></div></header>
@@ -340,8 +343,12 @@ export default function EspacePage() {
         {tables.length===0&&<div className="card"><p>Aucune table ouverte pour le moment. Reviens bientôt !</p></div>}
         {tables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.game_dates?.title||"Date à confirmer"}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"}</p><p><b>Niveau :</b> {t.level==="beginner"?"Débutant":t.level==="first_experience"?"Une première expérience est souhaitée":"Expert"} · <b>Format :</b> {t.format==="campaign"?"Campagne":"One-shot"}{t.format==="campaign"&&t.expected_sessions?" · "+t.expected_sessions+" sessions prévues":""}</p><p>{t.description||"Aucune description supplémentaire."}</p><div className="card-meta"><span>{t.seats_remaining!==undefined?`${t.seats_remaining} place(s) restante(s) sur ${t.capacity}`:`Capacité : ${t.capacity} joueurs`}</span><span>{t.game_dates?.starts_at?new Date(t.game_dates.starts_at).toLocaleString("fr-FR"):"Date à confirmer"}</span></div><button className="btn" disabled={busy||t.status!=="open"||(t.seats_remaining!==undefined&&(t.seats_remaining ?? 0)<=0)||registrations.some(r=>r.table_id===t.id&&r.player_id===profile.id&&r.status==="accepted")} onClick={()=>register(t.id)}>{registrations.some(r=>r.table_id===t.id&&r.player_id===profile.id&&r.status==="accepted")?"Déjà accepté":"Demander une place"}</button></article>)}
       </div>
-      <h2 className="section-title">Mes demandes</h2>
-      <div className="card">{registrations.length===0?<p>Tu n'as pas encore de demande d'inscription.</p>:registrations.map(r=><div className="list-row" key={r.id}><div><b>{r.scenario_title||"Scénario indisponible"}</b><p>{r.game_date_title||"Date non précisée"}</p><p>{r.starts_at?new Date(r.starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}{r.location?" · "+r.location:" · Lieu à confirmer"}</p></div><span className="status">{r.status==="accepted"?"Acceptée":r.status==="pending"?"En attente":r.status==="rejected"?"Refusée":r.status}</span></div>)}</div>
+      <h2 className="section-title">Parties à venir</h2>
+      <div className="card">{playerUpcoming.length===0?<p>Aucune partie à venir confirmée.</p>:playerUpcoming.map(r=><div className="list-row" key={r.id}><div><b>{r.scenario_title||"Scénario indisponible"}</b><p>{r.game_date_title||"Date non précisée"}</p><p>{r.starts_at?new Date(r.starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}{r.location?" · "+r.location:" · Lieu à confirmer"}</p></div><span className="status">Inscription acceptée</span></div>)}</div>
+      <h2 className="section-title">Parties déjà jouées</h2>
+      <div className="card">{playerPlayed.length===0?<p>Aucune participation enregistrée pour le moment.</p>:playerPlayed.map(r=><div className="list-row" key={r.id}><div><b>{r.scenario_title||"Scénario indisponible"}</b><p>{r.game_date_title||"Date non précisée"}</p><p>{r.starts_at?new Date(r.starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}{r.location?" · "+r.location:""}</p></div><span className="status">Présent</span></div>)}</div>
+      <h2 className="section-title">Mes autres demandes</h2>
+      <div className="card">{playerOtherRequests.length===0?<p>Aucune autre demande.</p>:playerOtherRequests.map(r=><div className="list-row" key={r.id}><div><b>{r.scenario_title||"Scénario indisponible"}</b><p>{r.game_date_title||"Date non précisée"}</p><p>{r.starts_at?new Date(r.starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}{r.location?" · "+r.location:" · Lieu à confirmer"}</p></div><span className="status">{r.attendance_status==="no_show"?"Absent":r.status==="accepted"?"Acceptée":r.status==="pending"?"En attente":r.status==="rejected"?"Refusée":r.status}</span></div>)}</div>
     </>}
 
     {profile.role==="gm"&&<>
