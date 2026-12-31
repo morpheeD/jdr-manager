@@ -908,3 +908,23 @@ h1, h2, h3 {
   .theme-toggle { transition: none; }
   .theme-toggle:hover { transform: none; }
 }
+
+
+/* ---------- Bannière commune Place D Jeux By Fabulis ---------- */
+.site-banner {
+  width: min(100% - 32px, 1600px);
+  margin: 18px auto 28px;
+  line-height: 0;
+}
+.site-banner a { display: block; }
+.site-banner img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 1;
+  object-fit: contain;
+  border: 1px solid rgba(183, 145, 83, .28);
+}
+@media (max-width: 650px) {
+  .site-banner { width: calc(100% - 20px); margin: 10px auto 18px; }
+}
