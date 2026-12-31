@@ -54,6 +54,7 @@ export default function EspacePage() {
   const [selectedDate,setSelectedDate] = useState("");
   const [tableProposal,setTableProposal] = useState("");
   const [overviewDate,setOverviewDate] = useState("");
+  const [currentTime,setCurrentTime] = useState(()=>Date.now());
 
   const load = useCallback(async () => {
     if (!supabase) { setError("Supabase n'est pas configuré. Ajoute les clés dans .env.local."); return; }
@@ -99,7 +100,7 @@ export default function EspacePage() {
         .map((table:any)=>table.game_dates?.starts_at)
         .filter(Boolean));
       setAvailableTables((available||[])
-        .filter((row:any)=>!datesWhereAdminIsGM.has(row.starts_at))
+        .filter((row:any)=>new Date(row.starts_at).getTime()>Date.now()&&!datesWhereAdminIsGM.has(row.starts_at))
         .map((row:any)=>({
           id:row.table_id, scenario_title:row.scenario_title, system_name:row.system_name,
           description:row.description, capacity:row.capacity, seats_remaining:Number(row.seats_remaining),
@@ -152,6 +153,12 @@ export default function EspacePage() {
   },[router]);
 
   useEffect(()=>{ load(); },[load]);
+  useEffect(()=>{
+    const refreshTime=()=>setCurrentTime(Date.now());
+    const interval=window.setInterval(refreshTime,30_000);
+    window.addEventListener("focus",refreshTime);
+    return ()=>{window.clearInterval(interval);window.removeEventListener("focus",refreshTime);};
+  },[]);
 
   async function logout(){ if(supabase) await supabase.auth.signOut(); router.replace("/"); }
   async function inviteUser(e:FormEvent){
@@ -277,6 +284,10 @@ export default function EspacePage() {
     const existing=registrations.find(r=>r.table_id===tableId&&r.player_id===profile.id&&r.status==="accepted");
     if(existing){setError("Tu es déjà accepté à cette table.");return;}
     const targetTable=availableTables.find(t=>t.id===tableId) || tables.find(t=>t.id===tableId);
+    if(!targetTable?.game_dates?.starts_at || new Date(targetTable.game_dates.starts_at).getTime()<=Date.now()){
+      setError("Cette date est passée ou a commencé : les inscriptions sont fermées.");
+      return;
+    }
     if(profile.role==="admin" && targetTable?.game_dates?.starts_at &&
       tables.some(t=>t.gm_id===profile.id && t.game_dates?.starts_at===targetTable.game_dates?.starts_at)){
       setError("Tu ne peux pas t'inscrire comme joueur à cette date : tu es déjà MJ d'une table.");
@@ -328,7 +339,9 @@ export default function EspacePage() {
 
   if(error && !profile) return <main className="shell"><a className="brand" href="/">Place D Jeux <span>By Fabulis</span></a><div className="notice">{error}</div><a href="/connexion" className="btn">Se connecter</a></main>;
   if(!profile) return <main className="shell"><p className="muted">Chargement de ton espace…</p></main>;
-  const playerUpcoming = registrations.filter(r=>r.attendance_status!=="attended" && r.status==="accepted" && !!r.starts_at && new Date(r.starts_at).getTime()>=Date.now());
+  const playerOpenTables = tables.filter(t=>!!t.game_dates?.starts_at && new Date(t.game_dates.starts_at).getTime()>currentTime);
+  const adminOpenTables = availableTables.filter(t=>!!t.game_dates?.starts_at && new Date(t.game_dates.starts_at).getTime()>currentTime);
+  const playerUpcoming = registrations.filter(r=>r.attendance_status!=="attended" && r.status==="accepted" && !!r.starts_at && new Date(r.starts_at).getTime()>=currentTime);
   const playerPlayed = registrations.filter(r=>r.attendance_status==="attended");
   const playerOtherRequests = registrations.filter(r=>r.attendance_status!=="attended" && !(r.status==="accepted" && !!r.starts_at && new Date(r.starts_at).getTime()>=Date.now()));
 
@@ -340,8 +353,8 @@ export default function EspacePage() {
     {profile.role==="player"&&<>
       <h2 className="section-title">Scénarios et tables ouvertes</h2>
       <div className="grid">
-        {tables.length===0&&<div className="card"><p>Aucune table ouverte pour le moment. Reviens bientôt !</p></div>}
-        {tables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.game_dates?.title||"Date à confirmer"}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"}</p><p><b>Niveau :</b> {t.level==="beginner"?"Débutant":t.level==="first_experience"?"Une première expérience est souhaitée":"Expert"} · <b>Format :</b> {t.format==="campaign"?"Campagne":"One-shot"}{t.format==="campaign"&&t.expected_sessions?" · "+t.expected_sessions+" sessions prévues":""}</p><p>{t.description||"Aucune description supplémentaire."}</p><div className="card-meta"><span>{t.seats_remaining!==undefined?`${t.seats_remaining} place(s) restante(s) sur ${t.capacity}`:`Capacité : ${t.capacity} joueurs`}</span><span>{t.game_dates?.starts_at?new Date(t.game_dates.starts_at).toLocaleString("fr-FR"):"Date à confirmer"}</span></div><button className="btn" disabled={busy||t.status!=="open"||(t.seats_remaining!==undefined&&(t.seats_remaining ?? 0)<=0)||registrations.some(r=>r.table_id===t.id&&r.player_id===profile.id&&r.status==="accepted")} onClick={()=>register(t.id)}>{registrations.some(r=>r.table_id===t.id&&r.player_id===profile.id&&r.status==="accepted")?"Déjà accepté":"Demander une place"}</button></article>)}
+        {playerOpenTables.length===0&&<div className="card"><p>Aucune table ouverte pour le moment. Reviens bientôt !</p></div>}
+        {playerOpenTables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.game_dates?.title||"Date à confirmer"}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"}</p><p><b>Niveau :</b> {t.level==="beginner"?"Débutant":t.level==="first_experience"?"Une première expérience est souhaitée":"Expert"} · <b>Format :</b> {t.format==="campaign"?"Campagne":"One-shot"}{t.format==="campaign"&&t.expected_sessions?" · "+t.expected_sessions+" sessions prévues":""}</p><p>{t.description||"Aucune description supplémentaire."}</p><div className="card-meta"><span>{t.seats_remaining!==undefined?`${t.seats_remaining} place(s) restante(s) sur ${t.capacity}`:`Capacité : ${t.capacity} joueurs`}</span><span>{t.game_dates?.starts_at?new Date(t.game_dates.starts_at).toLocaleString("fr-FR"):"Date à confirmer"}</span></div><button className="btn" disabled={busy||t.status!=="open"||(t.seats_remaining!==undefined&&(t.seats_remaining ?? 0)<=0)||registrations.some(r=>r.table_id===t.id&&r.player_id===profile.id&&r.status==="accepted")} onClick={()=>register(t.id)}>{registrations.some(r=>r.table_id===t.id&&r.player_id===profile.id&&r.status==="accepted")?"Déjà accepté":"Demander une place"}</button></article>)}
       </div>
       <h2 className="section-title">Parties à venir</h2>
       <div className="card">{playerUpcoming.length===0?<p>Aucune partie à venir confirmée.</p>:playerUpcoming.map(r=><div className="list-row" key={r.id}><div><b>{r.scenario_title||"Scénario indisponible"}</b><p>{r.game_date_title||"Date non précisée"}</p><p>{r.starts_at?new Date(r.starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}{r.location?" · "+r.location:" · Lieu à confirmer"}</p></div><span className="status">Inscription acceptée</span></div>)}</div>
@@ -385,8 +398,8 @@ export default function EspacePage() {
         <h2 className="section-title">S'inscrire à une table</h2>
         <p className="muted">Tu peux participer comme joueur aux dates où tu n'es pas MJ d'une table validée.</p>
         <div className="grid">
-          {availableTables.length===0&&<div className="card"><p>Aucune table ouverte pour le moment.</p></div>}
-          {availableTables.map(t=><article className="card" key={t.id}>
+          {adminOpenTables.length===0&&<div className="card"><p>Aucune table ouverte pour le moment.</p></div>}
+          {adminOpenTables.map(t=><article className="card" key={t.id}>
             <div className="eyebrow">{t.game_dates?.title||"Date à confirmer"}</div><h3>{t.scenario_title}</h3>
             <p>{t.system_name||"Système non précisé"} · {t.format==="campaign"?"Campagne":"One-shot"}</p>
             <p>{t.game_dates?.starts_at?new Date(t.game_dates.starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}{t.game_dates?.location?" · "+t.game_dates.location:""}</p>
