@@ -320,6 +320,13 @@ begin
       raise exception 'Une date de jeu active doit être strictement dans le futur.';
     end if;
   end if;
+
+  if tg_op='UPDATE'
+     and new.status='cancelled'::public.session_status
+     and old.status<>'cancelled'::public.session_status
+     and old.ends_at<=now() then
+    raise exception 'Cette date est terminée : son historique ne peut plus être annulé.';
+  end if;
   return new;
 end;
 $$;
@@ -631,6 +638,7 @@ set search_path = 'public'
 as $$
 declare
   v_date_status session_status;
+  v_ends_at timestamptz;
   v_table_count integer:=0;
   v_registration_count integer:=0;
   v_proposal_count integer:=0;
@@ -642,10 +650,13 @@ begin
     raise exception 'Accès réservé aux administrateurs actifs.';
   end if;
 
-  select status into v_date_status
+  select status,ends_at into v_date_status,v_ends_at
   from public.game_dates where id=target_game_date_id for update;
   if not found then raise exception 'Date introuvable.'; end if;
   if v_date_status='cancelled' then raise exception 'Cette date est déjà annulée.'; end if;
+  if v_ends_at<=now() then
+    raise exception 'Cette date est terminée : son historique ne peut plus être annulé.';
+  end if;
 
   update public.game_dates set status='cancelled' where id=target_game_date_id;
 
@@ -662,7 +673,7 @@ begin
   where game_date_id=target_game_date_id and status<>'cancelled';
   get diagnostics v_table_count=row_count;
 
-  -- registration_history_after_change records each cancellation exactly once.
+  -- registration_history_after_change logs each registration cancellation once.
   update public.registrations r
   set status='cancelled'
   where r.table_id in (select gt.id from public.game_tables gt where gt.game_date_id=target_game_date_id)
