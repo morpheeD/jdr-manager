@@ -79,7 +79,7 @@ export default function EspacePage() {
       })) as TableRow[]);
     } else {
       let tableQuery = supabase.from("game_tables").select("id,gm_id,proposal_id,game_date_id,scenario_title,system_name,description,capacity,status,level,format,expected_sessions,game_dates(title,starts_at,location),gm:profiles!game_tables_gm_id_fkey(display_name)").order("created_at",{ascending:false});
-      if (p.role==="gm") tableQuery = tableQuery.eq("gm_id",user.id).in("status",["open","planning"]);
+      if (p.role==="gm") tableQuery = tableQuery.eq("gm_id",user.id).in("status",["open","planning","full"]);
       const {data:t} = await tableQuery;
       setTables((t||[]) as unknown as TableRow[]);
     }
@@ -269,7 +269,10 @@ export default function EspacePage() {
   }
   async function saveDate(e:FormEvent){
     e.preventDefault();if(!supabase||!editingDateId)return;
-    if(!editDateAt||new Date(editDateAt).getTime()<=Date.now()){setError("Une date active doit rester strictement dans le futur. Tu peux toutefois annuler une date passée.");return;}
+    const currentDate=dates.find(d=>d.id===editingDateId);
+    const newStartTime=editDateAt?new Date(editDateAt).getTime():NaN;
+    const oldStartTime=currentDate?new Date(currentDate.starts_at).getTime():NaN;
+    if(!editDateAt||!Number.isFinite(newStartTime)||(newStartTime<=Date.now()&&newStartTime!==oldStartTime)){setError("Tu ne peux pas déplacer ou réactiver une date dans le passé. Pour une date historique, conserve son horaire ou annule-la.");return;}
     if(!editDateEndAt||new Date(editDateEndAt)<=new Date(editDateAt)){setError("L’heure de fin doit être postérieure à l’heure de début.");return;}
     setBusy(true);setError("");setNotice("");
     const {error}=await supabase.rpc("admin_update_game_date",{target_game_date_id:editingDateId,new_title:editDateTitle.trim(),new_starts_at:new Date(editDateAt).toISOString(),new_ends_at:new Date(editDateEndAt).toISOString(),new_location:editDateLocation,new_referent:editDateReferent});
