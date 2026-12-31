@@ -2,7 +2,7 @@ name: Supabase keep alive
 
 on:
   schedule:
-    # Deux requêtes quotidiennes pour générer une activité de base de données.
+    # Deux requêtes quotidiennes pour générer une activité de base.
     - cron: "0 7,19 * * *"
   workflow_dispatch:
 
@@ -20,16 +20,20 @@ jobs:
     steps:
       - name: Ping Supabase database
         env:
-          SUPABASE_URL: https://vqzmzsmkzxfhrjmjvisj.supabase.co
-          SUPABASE_PUBLISHABLE_KEY: sb_publishable_X8WexSC9w5HeJcdwLHQGVg_hlq6rDhE
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
           set -euo pipefail
+          if [[ -z "${SUPABASE_URL}" || -z "${SUPABASE_PUBLISHABLE_KEY}" ]]; then
+            echo "::error::Configure SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in GitHub Actions repository secrets."
+            exit 1
+          fi
           echo "Checking Supabase REST API and issuing a lightweight database query..."
           curl --fail-with-body --silent --show-error \
             --retry 3 --retry-delay 10 --max-time 25 \
-            "$SUPABASE_URL/rest/v1/profiles?select=id&limit=1" \
-            -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
-            -H "Authorization: Bearer $SUPABASE_PUBLISHABLE_KEY" \
+            "${SUPABASE_URL%/}/rest/v1/profiles?select=id&limit=1" \
+            -H "apikey: ${SUPABASE_PUBLISHABLE_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_PUBLISHABLE_KEY}" \
             -H "Accept: application/json" \
-            -o /tmp/supabase-ping.json
+            -o /dev/null
           echo "Supabase database query succeeded."
