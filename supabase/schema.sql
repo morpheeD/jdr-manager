@@ -367,27 +367,33 @@ create or replace function public.validate_game_date_future()
 returns trigger language plpgsql security definer set search_path = ''
 as $$
 begin
-  if new.status in ('planning'::public.session_status,'open'::public.session_status) then
-    if tg_op='INSERT' and new.starts_at<=now() then
-      raise exception 'Une date de jeu active doit être strictement dans le futur.';
-    elsif tg_op='UPDATE'
-      and (new.starts_at is distinct from old.starts_at or new.status is distinct from old.status)
-      and new.starts_at<=now() then
-      raise exception 'Une date de jeu active doit être strictement dans le futur.';
-    end if;
+  if tg_op='INSERT'
+     and new.status in ('planning'::public.session_status,'open'::public.session_status)
+     and new.starts_at<=now() then
+    raise exception 'Une date de jeu active doit être strictement dans le futur.';
   end if;
 
-  if tg_op='UPDATE'
-     and new.status='cancelled'::public.session_status
-     and old.status<>'cancelled'::public.session_status
-     and old.ends_at<=now() then
-    raise exception 'Cette date est terminée : son historique ne peut plus être annulé.';
+  if tg_op='UPDATE' then
+    if old.ends_at<=now()
+       and (new.starts_at is distinct from old.starts_at or new.ends_at is distinct from old.ends_at) then
+      raise exception 'Cette date est terminée : ses horaires ne peuvent plus être modifiés.';
+    end if;
+    if new.status in ('planning'::public.session_status,'open'::public.session_status)
+       and (new.starts_at is distinct from old.starts_at or new.status is distinct from old.status)
+       and new.starts_at<=now() then
+      raise exception 'Une date de jeu active doit être strictement dans le futur.';
+    end if;
+    if new.status='cancelled'::public.session_status
+       and old.status<>'cancelled'::public.session_status
+       and old.ends_at<=now() then
+      raise exception 'Cette date est terminée : son historique ne peut plus être annulé.';
+    end if;
   end if;
   return new;
 end;
 $$;
 create trigger game_dates_future_only
-before insert or update of starts_at,status on public.game_dates
+before insert or update of starts_at,ends_at,status on public.game_dates
 for each row execute function public.validate_game_date_future();
 revoke all on function public.validate_game_date_future() from public, anon, authenticated;
 
@@ -646,6 +652,7 @@ set search_path = 'public'
 as $$
 declare
   v_old_starts_at timestamptz;
+  v_old_ends_at timestamptz;
 begin
   if auth.uid() is null or not exists (
     select 1 from public.profiles
@@ -660,11 +667,16 @@ begin
     raise exception 'L’heure de fin doit être postérieure à l’heure de début.';
   end if;
 
-  select starts_at into v_old_starts_at
+  select starts_at,ends_at into v_old_starts_at,v_old_ends_at
   from public.game_dates
   where id=target_game_date_id and status<>'cancelled'
   for update;
   if not found then raise exception 'Date introuvable ou déjà annulée.'; end if;
+
+  if v_old_ends_at<=now()
+     and (new_starts_at is distinct from v_old_starts_at or new_ends_at is distinct from v_old_ends_at) then
+    raise exception 'Cette date est terminée : seuls le titre, le lieu et le référent peuvent être modifiés.';
+  end if;
 
   update public.game_dates
   set title=btrim(new_title),
@@ -680,6 +692,7 @@ begin
     where preferred_date=v_old_starts_at
       and status in ('pending','approved');
   end if;
+
   return jsonb_build_object('updated',true);
 end;
 $$;
