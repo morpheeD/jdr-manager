@@ -911,42 +911,39 @@ h1, h2, h3 {
 
 
 /* ---------- Bannière commune Place D Jeux By Fabulis ---------- */
-/* The source is 1600x533; its artwork occupies y=164..355.
-   Crop only the empty bands with the wrapper, keeping the complete artwork. */
 .site-banner {
   position: relative;
-  width: min(100% - 32px, 1600px);
-  aspect-ratio: 8.4 / 1;
-  margin: 12px auto 18px;
-  line-height: 0;
+  width: 100%;
+  aspect-ratio: 1570 / 192;
+  margin: 0 auto 18px;
   overflow: hidden;
+  line-height: 0;
   background: var(--paper);
 }
-.site-banner a { display: block; width: 100%; height: 100%; }
-.site-banner img {
-  position: absolute;
+.site-banner a {
   display: block;
-  top: -30.8%;
-  left: 0;
+  width: 100%;
+  height: 100%;
+}
+.site-banner img {
+  display: block;
   width: 100%;
   height: auto;
+  max-height: none;
   border: 0;
+  transform: translateY(-30.6%);
 }
 .site-banner::after {
   content: "";
   position: absolute;
-  z-index: 1;
   pointer-events: none;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 12px;
+  height: 14px;
   background: linear-gradient(to bottom, transparent, var(--paper));
 }
 @media (max-width: 650px) {
-  .site-banner {
-    width: calc(100% - 20px);
-    margin: 8px auto 12px;
-  }
+  .site-banner { margin-bottom: 12px; }
   .site-banner::after { height: 8px; }
 }
