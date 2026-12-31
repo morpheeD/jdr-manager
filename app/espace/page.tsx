@@ -273,8 +273,12 @@ export default function EspacePage() {
     const currentDate=dates.find(d=>d.id===editingDateId);
     const newStartTime=editDateAt?new Date(editDateAt).getTime():NaN;
     const oldStartTime=currentDate?new Date(currentDate.starts_at).getTime():NaN;
+    const newEndTime=editDateEndAt?new Date(editDateEndAt).getTime():NaN;
+    const oldEndTime=currentDate?new Date(currentDate.ends_at).getTime():NaN;
+    const eventAlreadyEnded=Number.isFinite(oldEndTime)&&oldEndTime<=Date.now();
+    if(eventAlreadyEnded&&(newStartTime!==oldStartTime||newEndTime!==oldEndTime)){setError("Cette date est terminée : seuls le titre, le lieu et le référent peuvent être modifiés.");return;}
     if(!editDateAt||!Number.isFinite(newStartTime)||(newStartTime<=Date.now()&&newStartTime!==oldStartTime)){setError("Tu ne peux pas déplacer ou réactiver une date dans le passé. Pour une date historique, conserve son horaire ou annule-la.");return;}
-    if(!editDateEndAt||new Date(editDateEndAt)<=new Date(editDateAt)){setError("L’heure de fin doit être postérieure à l’heure de début.");return;}
+    if(!editDateEndAt||!Number.isFinite(newEndTime)||newEndTime<=newStartTime){setError("L’heure de fin doit être postérieure à l’heure de début.");return;}
     setBusy(true);setError("");setNotice("");
     const {error}=await supabase.rpc("admin_update_game_date",{target_game_date_id:editingDateId,new_title:editDateTitle.trim(),new_starts_at:new Date(editDateAt).toISOString(),new_ends_at:new Date(editDateEndAt).toISOString(),new_location:editDateLocation,new_referent:editDateReferent});
     setBusy(false);
