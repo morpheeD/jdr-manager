@@ -312,11 +312,46 @@ as $
   from public.game_tables t
   join public.game_dates d on d.id = t.game_date_id
   left join public.registrations r on r.table_id = t.id
-  where auth.uid() is not null and t.status = 'open' and d.status in ('planning','open')
+  where auth.uid() is not null
+    and t.status = 'open'
+    and d.status in ('planning','open')
+    and d.starts_at > now()
   group by t.id,d.id
   order by d.starts_at asc;
 $$;
 grant execute on function public.list_open_tables() to authenticated;
+
+-- Refuser toute nouvelle inscription sur une date passée ou une table fermée,
+-- quel que soit le rôle qui tente l'opération.
+create or replace function public.prevent_registration_for_past_game_date()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  if not exists (
+    select 1
+    from public.game_tables t
+    join public.game_dates d on d.id = t.game_date_id
+    where t.id = new.table_id
+      and t.status = 'open'
+      and d.status in ('planning','open')
+      and d.starts_at > now()
+  ) then
+    raise exception 'Les inscriptions sont fermées : la date de cette table est passée ou n''est plus ouverte.';
+  end if;
+  return new;
+end;
+$;
+
+drop trigger if exists registrations_future_date_only on public.registrations;
+create trigger registrations_future_date_only
+before insert on public.registrations
+for each row execute function public.prevent_registration_for_past_game_date();
+
+revoke all on function public.prevent_registration_for_past_game_date() from public, anon, authenticated;
+
 
 create or replace function public.list_private_roster()
 returns table (
