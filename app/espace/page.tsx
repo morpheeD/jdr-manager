@@ -455,7 +455,7 @@ export default function EspacePage() {
             <p>{t.system_name||"Système non précisé"} · {t.format==="campaign"?"Campagne":"One-shot"}</p>
             <p>{t.game_dates?.starts_at?new Date(t.game_dates.starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}{t.game_dates?.location?" · "+t.game_dates.location:""}</p>
             <p>{t.seats_remaining} place(s) restante(s) sur {t.capacity}</p>
-            <button className="btn" disabled={busy||(t.seats_remaining ?? 0)<=0||registrations.some(r=>r.table_id===t.id&&r.player_id===profile.id&&r.status==="accepted")} onClick={()=>register(t.id)}>{registrations.some(r=>r.table_id===t.id&&r.player_id===profile.id&&r.status==="accepted")?"Déjà accepté":"Demander une place"}</button>
+            <button className="btn" disabled={busy||(t.seats_remaining ?? 0)<=0||!!registrationForTable(t.id)} onClick={()=>register(t.id)}>{registrationForTable(t.id)?registrationLabel(registrationForTable(t.id)!.status):"Demander une place"}</button>
           </article>)}
         </div>
       </section>
