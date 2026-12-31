@@ -375,6 +375,9 @@ export default function EspacePage() {
   if(!profile) return <main className="shell"><p className="muted">Chargement de ton espace…</p></main>;
   const playerOpenTables = tables.filter(t=>!!t.game_dates?.starts_at && new Date(t.game_dates.starts_at).getTime()>currentTime);
   const adminOpenTables = availableTables.filter(t=>!!t.game_dates?.starts_at && new Date(t.game_dates.starts_at).getTime()>currentTime);
+  const gmOpenTables = availableTables.filter(t=>!!t.game_dates?.starts_at && new Date(t.game_dates.starts_at).getTime()>currentTime);
+  const registrationForTable = (tableId:string) => registrations.find(r=>r.table_id===tableId&&r.player_id===profile?.id);
+  const registrationLabel = (status:string) => status==="accepted"?"Déjà accepté":status==="requested"?"Demande envoyée":status==="waitlisted"?"Liste d’attente":status==="rejected"?"Demande refusée":"Demande annulée";
   const playerUpcoming = registrations.filter(r=>r.attendance_status!=="attended" && r.status==="accepted" && !!r.starts_at && new Date(r.starts_at).getTime()>=currentTime);
   const playerPlayed = registrations.filter(r=>r.attendance_status==="attended");
   const playerOtherRequests = registrations.filter(r=>r.attendance_status!=="attended" && !(r.status==="accepted" && !!r.starts_at && new Date(r.starts_at).getTime()>=Date.now()));
@@ -388,7 +391,7 @@ export default function EspacePage() {
       <h2 className="section-title">Scénarios et tables ouvertes</h2>
       <div className="grid">
         {playerOpenTables.length===0&&<div className="card"><p>Aucune table ouverte pour le moment. Reviens bientôt !</p></div>}
-        {playerOpenTables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.game_dates?.title||"Date à confirmer"}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"}</p><p><b>Niveau :</b> {t.level==="beginner"?"Débutant":t.level==="first_experience"?"Une première expérience est souhaitée":"Expert"} · <b>Format :</b> {t.format==="campaign"?"Campagne":"One-shot"}{t.format==="campaign"&&t.expected_sessions?" · "+t.expected_sessions+" sessions prévues":""}</p><p>{t.description||"Aucune description supplémentaire."}</p><div className="card-meta"><span>{t.seats_remaining!==undefined?`${t.seats_remaining} place(s) restante(s) sur ${t.capacity}`:`Capacité : ${t.capacity} joueurs`}</span><span>{t.game_dates?.starts_at?new Date(t.game_dates.starts_at).toLocaleString("fr-FR"):"Date à confirmer"}</span></div><button className="btn" disabled={busy||t.status!=="open"||(t.seats_remaining!==undefined&&(t.seats_remaining ?? 0)<=0)||registrations.some(r=>r.table_id===t.id&&r.player_id===profile.id&&r.status==="accepted")} onClick={()=>register(t.id)}>{registrations.some(r=>r.table_id===t.id&&r.player_id===profile.id&&r.status==="accepted")?"Déjà accepté":"Demander une place"}</button></article>)}
+        {playerOpenTables.map(t=><article className="card" key={t.id}><div className="eyebrow">{t.game_dates?.title||"Date à confirmer"}</div><h3>{t.scenario_title}</h3><p>{t.system_name||"Système non précisé"}</p><p><b>Niveau :</b> {t.level==="beginner"?"Débutant":t.level==="first_experience"?"Une première expérience est souhaitée":"Expert"} · <b>Format :</b> {t.format==="campaign"?"Campagne":"One-shot"}{t.format==="campaign"&&t.expected_sessions?" · "+t.expected_sessions+" sessions prévues":""}</p><p>{t.description||"Aucune description supplémentaire."}</p><div className="card-meta"><span>{t.seats_remaining!==undefined?`${t.seats_remaining} place(s) restante(s) sur ${t.capacity}`:`Capacité : ${t.capacity} joueurs`}</span><span>{t.game_dates?.starts_at?new Date(t.game_dates.starts_at).toLocaleString("fr-FR"):"Date à confirmer"}</span></div><button className="btn" disabled={busy||t.status!=="open"||(t.seats_remaining!==undefined&&(t.seats_remaining ?? 0)<=0)||!!registrationForTable(t.id)} onClick={()=>register(t.id)}>{registrationForTable(t.id)?registrationLabel(registrationForTable(t.id)!.status):"Demander une place"}</button></article>)}
       </div>
       <h2 className="section-title">Parties à venir</h2>
       <div className="card">{playerUpcoming.length===0?<p>Aucune partie à venir confirmée.</p>:playerUpcoming.map(r=><div className="list-row" key={r.id}><div><b>{r.scenario_title||"Scénario indisponible"}</b><p>{r.game_date_title||"Date non précisée"}</p><p>{r.starts_at?new Date(r.starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}{r.location?" · "+r.location:" · Lieu à confirmer"}</p></div><span className="status">Inscription acceptée</span></div>)}</div>
@@ -423,6 +426,20 @@ export default function EspacePage() {
         {dates.length===0&&<p className="muted">Aucune date future n'est planifiée pour le moment. Contacte l'administrateur pour qu'il en crée une.</p>}
       </form>
       <p className="muted">Tes propositions restent en attente jusqu'à validation par l'administrateur.</p>
+      <h2 className="section-title">Participer à une autre table</h2>
+      <p className="muted">Tu peux t'inscrire comme joueur à une date où tu n'es pas déjà MJ.</p>
+      <div className="grid">
+        {gmOpenTables.length===0&&<div className="card"><p>Aucune autre table ouverte sur une date disponible.</p></div>}
+        {gmOpenTables.map(t=>{const myRegistration=registrationForTable(t.id);return <article className="card" key={t.id}>
+          <div className="eyebrow">{t.game_dates?.title||"Date à confirmer"}</div><h3>{t.scenario_title}</h3>
+          <p>{t.system_name||"Système non précisé"} · {t.format==="campaign"?"Campagne":"One-shot"}</p>
+          <p>{t.game_dates?.starts_at?new Date(t.game_dates.starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}{t.game_dates?.location?" · "+t.game_dates.location:""}</p>
+          <p>{t.seats_remaining} place(s) restante(s) sur {t.capacity}</p>
+          <button className="btn" disabled={busy||!!myRegistration||(t.seats_remaining??0)<=0} onClick={()=>register(t.id)}>{myRegistration?registrationLabel(myRegistration.status):"Demander une place"}</button>
+        </article>;})}
+      </div>
+      <h2 className="section-title">Mes inscriptions comme joueur</h2>
+      <div className="card">{registrations.length===0?<p>Aucune inscription à une table comme joueur.</p>:registrations.map(r=><div className="list-row" key={r.id}><div><b>{r.scenario_title||"Table"}</b><p>{r.game_date_title||"Date non précisée"} · {r.starts_at?new Date(r.starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}</p></div><span className="status">{registrationLabel(r.status)}</span></div>)}</div>
       <h2 className="section-title">Joueurs de mes tables</h2>
       <div className="card">{roster.length===0?<p>Aucun joueur inscrit sur tes tables pour le moment.</p>:roster.map(r=><div className="list-row" key={r.registration_id}><div><b>{r.player_name}</b><p>{r.scenario_title}</p><p>{r.game_date} · {r.game_starts_at?new Date(r.game_starts_at).toLocaleString("fr-FR"):"Horaire à confirmer"}{r.game_location?" · "+r.game_location:" · Lieu à confirmer"}</p></div><span className="status">{r.status==="accepted"?"Acceptée":r.status==="pending"?"En attente":r.status==="rejected"?"Refusée":r.status}</span></div>)}</div>
     </>}
