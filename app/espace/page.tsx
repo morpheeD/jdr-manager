@@ -77,13 +77,15 @@ export default function EspacePage() {
         gm:null
       })) as TableRow[]);
     } else {
-      let tableQuery = supabase.from("game_tables").select("id,gm_id,proposal_id,game_date_id,scenario_title,system_name,description,capacity,status,level,format,expected_sessions,game_dates(title,starts_at,location),gm:profiles!game_tables_gm_id_fkey(display_name)").in("status",["open","planning"]).order("created_at",{ascending:false});
-      if (p.role==="gm") tableQuery = tableQuery.eq("gm_id",user.id);
+      let tableQuery = supabase.from("game_tables").select("id,gm_id,proposal_id,game_date_id,scenario_title,system_name,description,capacity,status,level,format,expected_sessions,game_dates(title,starts_at,location),gm:profiles!game_tables_gm_id_fkey(display_name)").order("created_at",{ascending:false});
+      if (p.role==="gm") tableQuery = tableQuery.eq("gm_id",user.id).in("status",["open","planning"]);
       const {data:t} = await tableQuery;
       setTables((t||[]) as unknown as TableRow[]);
     }
     if (p.role==="gm" || p.role==="admin") {
-      const {data:ds} = await supabase.from("game_dates").select("id,title,starts_at,ends_at,location,referent,status").in("status",["planning","open"]).gte("starts_at",new Date().toISOString()).order("starts_at",{ascending:true});
+      let dateQuery = supabase.from("game_dates").select("id,title,starts_at,ends_at,location,referent,status").order("starts_at",{ascending:true});
+      if (p.role==="gm") dateQuery = dateQuery.in("status",["planning","open"]).gte("starts_at",new Date().toISOString());
+      const {data:ds} = await dateQuery;
       setDates((ds||[]) as GameDate[]);
     }
     if (p.role==="admin") {
