@@ -92,9 +92,20 @@ Cette version constitue un socle fonctionnel, mais n'a pas encore passé une rec
 - pointage de présence/absence et historique ;
 - comportement mobile et gestion des erreurs.
 
-Les notifications e-mail métier, la gestion graphique des rôles MJ, les tests automatisés et les règles de conservation des données restent à compléter.
+Les notifications e-mail métier, la gestion graphique des rôles MJ et les règles de conservation des données restent à compléter. Le dépôt dispose désormais d'une vérification CI de lint, de types et de build. Les tests fonctionnels multi-comptes et de concurrence réelle doivent encore être exécutés avec plusieurs sessions authentifiées.
 
 
 ## Déploiement Vercel
 
 Le dépôt GitHub est relié au projet Vercel `jdr-manager`. Les déploiements automatiques sont déclenchés par les nouveaux commits sur la branche de production. Les variables publiques Supabase doivent être disponibles au minimum dans l'environnement Production ; pour les déploiements Preview, elles doivent aussi être configurées dans Vercel.
+
+
+## Vérifications avant déploiement
+
+- `npm run lint` : vérification ESLint avec la configuration Next.js.
+- `npm run typecheck` : vérification TypeScript.
+- `npm run build` : compilation de production.
+- Le workflow GitHub Actions `CI` exécute ces trois contrôles sur chaque push et pull request.
+- La règle SQL d'une seule inscription active par joueur et par date est appliquée par trigger, avec verrou transactionnel. Le test de non-régression manuel correspondant est conservé dans `supabase/verification/registration-per-date-smoke.sql`.
+
+Dans Supabase Auth, activer également **Leaked password protection** dans les paramètres de sécurité des mots de passe. Ce réglage relève de la configuration Auth du tableau de bord et n'est pas modifiable via les accès API disponibles pour ce dépôt.
