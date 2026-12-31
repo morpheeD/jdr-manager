@@ -157,33 +157,41 @@ using (public.is_admin()) with check (public.is_admin());
 
 create policy "proposals read owner or admin" on public.gm_proposals for select
 using (gm_id = auth.uid() or public.is_admin());
-create policy "gm create own proposals" on public.gm_proposals for insert
-with check (gm_id = auth.uid() and public.current_role() = 'gm');
+create policy "gm and admin create own proposals" on public.gm_proposals for insert
+with check (
+  gm_id=auth.uid()
+  and public.current_role() in ('gm'::public.app_role,'admin'::public.app_role)
+  and status='pending'::public.proposal_status
+);
 
 -- Les MJ ne peuvent proposer une partie que sur une date future
 -- planifiée par un administrateur (statut planning ou open).
 create or replace function public.validate_gm_proposal_date()
 returns trigger
 language plpgsql
-set search_path = public
+security definer
+set search_path = ''
 as $
 begin
+  if new.status = 'rejected'::public.proposal_status then
+    return new;
+  end if;
   if not exists (
-    select 1
-    from public.game_dates d
+    select 1 from public.game_dates d
     where d.starts_at = new.preferred_date
-      and d.status in ('planning', 'open')
-      and d.starts_at >= now()
+      and d.status in ('planning'::public.session_status, 'open'::public.session_status)
+      and d.starts_at > now()
   ) then
-    raise exception 'Un MJ ne peut proposer une partie que sur une date future planifiée par un administrateur';
+    raise exception 'Un MJ ne peut proposer ou faire valider une partie que sur une date future planifiée par un administrateur';
   end if;
   return new;
 end;
 $;
 
 create trigger gm_proposal_date_must_be_planned
-before insert or update of preferred_date on public.gm_proposals
+before insert or update of preferred_date, status on public.gm_proposals
 for each row execute function public.validate_gm_proposal_date();
+revoke all on function public.validate_gm_proposal_date() from public, anon, authenticated;
 create policy "admin review proposals" on public.gm_proposals for update
 using (public.is_admin()) with check (public.is_admin());
 
@@ -198,8 +206,12 @@ using (
   or public.is_admin()
   or exists(select 1 from public.game_tables t where t.id = table_id and t.gm_id = auth.uid())
 );
-create policy "player requests own seat" on public.registrations for insert
-with check (player_id = auth.uid() and public.current_role() = 'player' and status = 'requested');
+create policy "players gms and admins request own seat" on public.registrations for insert
+with check (
+  player_id=auth.uid()
+  and public.current_role() in ('player'::public.app_role,'gm'::public.app_role,'admin'::public.app_role)
+  and status='requested'::public.registration_status
+);
 create policy "player cancels own request" on public.registrations for update
 using (player_id = auth.uid())
 with check (player_id = auth.uid() and status = 'cancelled');
@@ -274,18 +286,66 @@ before insert or update of status,table_id on public.registrations
 for each row execute procedure public.enforce_table_capacity();
 
 create or replace function public.validate_table_gm()
-returns trigger language plpgsql security definer set search_path = public
-as $$
+returns trigger language plpgsql security definer set search_path = ''
+as $
 begin
-  if not exists(select 1 from public.profiles where id = new.gm_id and role in ('gm','admin')) then
-    raise exception 'Le compte sélectionné ne possède pas le rôle MJ';
+  if not exists (
+    select 1 from public.profiles p
+    where p.id=new.gm_id
+      and p.role in ('gm'::public.app_role,'admin'::public.app_role)
+      and coalesce(p.is_locked,false)=false
+  ) then
+    raise exception 'Le compte sélectionné doit être un MJ ou administrateur actif.';
   end if;
   return new;
 end;
-$$;
+$;
 create trigger game_tables_validate_gm
 before insert or update of gm_id on public.game_tables
-for each row execute procedure public.validate_table_gm();
+for each row execute function public.validate_table_gm();
+revoke all on function public.validate_table_gm() from public, anon, authenticated;
+
+create or replace function public.validate_game_date_future()
+returns trigger language plpgsql security definer set search_path = ''
+as $
+begin
+  if new.status in ('planning'::public.session_status,'open'::public.session_status) then
+    if tg_op='INSERT' and new.starts_at<=now() then
+      raise exception 'Une date de jeu active doit être strictement dans le futur.';
+    elsif tg_op='UPDATE'
+      and (new.starts_at is distinct from old.starts_at or new.status is distinct from old.status)
+      and new.starts_at<=now() then
+      raise exception 'Une date de jeu active doit être strictement dans le futur.';
+    end if;
+  end if;
+  return new;
+end;
+$;
+create trigger game_dates_future_only
+before insert or update of starts_at,status on public.game_dates
+for each row execute function public.validate_game_date_future();
+revoke all on function public.validate_game_date_future() from public, anon, authenticated;
+
+create or replace function public.validate_game_table_future_date()
+returns trigger language plpgsql security definer set search_path = ''
+as $
+begin
+  if new.status in ('planning'::public.session_status,'open'::public.session_status,'full'::public.session_status)
+     and not exists (
+       select 1 from public.game_dates d
+       where d.id=new.game_date_id
+         and d.status in ('planning'::public.session_status,'open'::public.session_status)
+         and d.starts_at>now()
+     ) then
+    raise exception 'Impossible de créer ou ouvrir une table sur une date passée ou déjà commencée.';
+  end if;
+  return new;
+end;
+$;
+create trigger game_tables_future_date_only
+before insert or update of game_date_id,status on public.game_tables
+for each row execute function public.validate_game_table_future_date();
+revoke all on function public.validate_game_table_future_date() from public, anon, authenticated;
 
 create or replace function public.list_open_tables()
 returns table (
@@ -324,22 +384,21 @@ grant execute on function public.list_open_tables() to authenticated;
 -- Refuser toute nouvelle inscription sur une date passée ou une table fermée,
 -- quel que soit le rôle qui tente l'opération.
 create or replace function public.prevent_registration_for_past_game_date()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
+returns trigger language plpgsql security definer set search_path = ''
 as $
 begin
+  if new.status not in ('requested'::public.registration_status,'accepted'::public.registration_status,'waitlisted'::public.registration_status) then
+    return new;
+  end if;
   if not exists (
-    select 1
-    from public.game_tables t
-    join public.game_dates d on d.id = t.game_date_id
-    where t.id = new.table_id
-      and t.status = 'open'
-      and d.status in ('planning','open')
-      and d.starts_at > now()
+    select 1 from public.game_tables t
+    join public.game_dates d on d.id=t.game_date_id
+    where t.id=new.table_id
+      and t.status='open'::public.session_status
+      and d.status in ('planning'::public.session_status,'open'::public.session_status)
+      and d.starts_at>now()
   ) then
-    raise exception 'Les inscriptions sont fermées : la date de cette table est passée ou n''est plus ouverte.';
+    raise exception 'Cette inscription ne peut pas être créée ou validée : la date est passée ou la table est fermée.';
   end if;
   return new;
 end;
@@ -347,7 +406,7 @@ $;
 
 drop trigger if exists registrations_future_date_only on public.registrations;
 create trigger registrations_future_date_only
-before insert on public.registrations
+before insert or update of table_id,status on public.registrations
 for each row execute function public.prevent_registration_for_past_game_date();
 
 revoke all on function public.prevent_registration_for_past_game_date() from public, anon, authenticated;
@@ -477,15 +536,22 @@ begin
     raise exception 'Action de présence invalide';
   end if;
 
-  select id,table_id,player_id,status into reg
-  from public.registrations where id=target_registration_id;
+  select r.id,r.table_id,r.player_id,r.status,d.starts_at into reg
+  from public.registrations r
+  join public.game_tables t on t.id=r.table_id
+  join public.game_dates d on d.id=t.game_date_id
+  where r.id=target_registration_id;
   if not found or reg.status <> 'accepted' then
     raise exception 'Seule une inscription acceptée peut être pointée';
+  end if;
+  if reg.starts_at>now() then
+    raise exception 'Le pointage est disponible à partir du début de la séance.';
   end if;
 
   insert into public.assignment_history(registration_id,table_id,player_id,action,actor_id)
   values(reg.id,reg.table_id,reg.player_id,attendance_action,auth.uid())
-  on conflict (registration_id,action) where action in ('attended','no_show') do nothing;
+  on conflict (registration_id,action) where action in ('attended','no_show')
+  do update set occurred_at=excluded.occurred_at,actor_id=excluded.actor_id;
 end;
 $$;
 revoke all on function public.admin_record_attendance(uuid,text) from public, anon;
