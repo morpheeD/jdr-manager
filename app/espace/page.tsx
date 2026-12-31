@@ -106,7 +106,7 @@ export default function EspacePage() {
         })) as TableRow[]);
     }
     if (p.role==="admin") {
-      const {data:people} = await supabase.from("profiles").select("id,display_name,role,email,is_locked").order("created_at",{ascending:false});
+      const {data:people} = await supabase.from("profiles").select("id,display_name,role,email,is_locked,is_member").order("created_at",{ascending:false});
       setUsers((people||[]) as Profile[]);
     }
     if (p.role==="admin") {
@@ -196,10 +196,21 @@ export default function EspacePage() {
     if(!supabase||busy)return;
     setBusy(true);setNotice("");setError("");
     const is_member=value===""?null:value==="true";
-    const {error}=await supabase.from("profiles").update({is_member}).eq("id",userId);
-    setBusy(false);
-    if(error)setError("Impossible de mettre à jour l'adhésion : "+error.message);
-    else{setNotice("Statut d'adhésion mis à jour.");load();}
+    try {
+      const {data,error}=await supabase.from("profiles")
+        .update({is_member})
+        .eq("id",userId)
+        .select("id,is_member")
+        .single();
+      if(error)throw error;
+      if(!data)throw new Error("Supabase n'a confirmé aucune ligne modifiée.");
+      setUsers(current=>current.map(user=>user.id===userId?{...user,is_member:data.is_member}:user));
+      setNotice("Statut d'adhésion mis à jour.");
+    } catch(err) {
+      setError("Impossible de mettre à jour l'adhésion : "+(err instanceof Error?err.message:"Erreur inconnue."));
+    } finally {
+      setBusy(false);
+    }
   }
   async function lockUser(userId:string,locked:boolean){
     if(!supabase||busy)return;
