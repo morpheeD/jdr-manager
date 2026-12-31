@@ -173,7 +173,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 begin
   if new.status = 'rejected'::public.proposal_status then
     return new;
@@ -188,7 +188,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 
 create trigger gm_proposal_date_must_be_planned
 before insert or update of preferred_date, status on public.gm_proposals
@@ -289,7 +289,7 @@ for each row execute procedure public.enforce_table_capacity();
 
 create or replace function public.validate_table_gm()
 returns trigger language plpgsql security definer set search_path = ''
-as $
+as $$
 begin
   if not exists (
     select 1 from public.profiles p
@@ -301,7 +301,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 create trigger game_tables_validate_gm
 before insert or update of gm_id on public.game_tables
 for each row execute function public.validate_table_gm();
@@ -309,7 +309,7 @@ revoke all on function public.validate_table_gm() from public, anon, authenticat
 
 create or replace function public.validate_game_date_future()
 returns trigger language plpgsql security definer set search_path = ''
-as $
+as $$
 begin
   if new.status in ('planning'::public.session_status,'open'::public.session_status) then
     if tg_op='INSERT' and new.starts_at<=now() then
@@ -322,7 +322,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 create trigger game_dates_future_only
 before insert or update of starts_at,status on public.game_dates
 for each row execute function public.validate_game_date_future();
@@ -375,7 +375,7 @@ returns table (
   expected_sessions integer
 )
 language sql stable security definer set search_path = public
-as $
+as $$
   select t.id, t.scenario_title, t.system_name, t.description, t.capacity,
     count(r.id) filter (where r.status = 'accepted') as seats_taken,
     greatest(t.capacity - count(r.id) filter (where r.status = 'accepted'), 0) as seats_remaining,
@@ -396,7 +396,7 @@ grant execute on function public.list_open_tables() to authenticated;
 -- quel que soit le rôle qui tente l'opération.
 create or replace function public.prevent_registration_for_past_game_date()
 returns trigger language plpgsql security definer set search_path = ''
-as $
+as $$
 begin
   if new.status not in ('requested'::public.registration_status,'accepted'::public.registration_status,'waitlisted'::public.registration_status) then
     return new;
@@ -413,7 +413,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 
 drop trigger if exists registrations_future_date_only on public.registrations;
 create trigger registrations_future_date_only
@@ -546,7 +546,7 @@ language sql
 stable
 security definer
 set search_path = 'public'
-as $
+as $$
   select r.id,r.table_id,r.status::text,r.requested_at,
          t.scenario_title,d.title,d.starts_at,d.location,
          (
@@ -562,7 +562,7 @@ as $
   join public.game_dates d on d.id=t.game_date_id
   where r.player_id=auth.uid()
   order by d.starts_at desc,r.requested_at desc;
-$;
+$$;
 revoke all on function public.list_my_registrations_with_attendance() from public, anon;
 grant execute on function public.list_my_registrations_with_attendance() to authenticated;
 
@@ -578,7 +578,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = 'public'
-as $
+as $$
 declare
   v_old_starts_at timestamptz;
 begin
@@ -617,7 +617,7 @@ begin
   end if;
   return jsonb_build_object('updated',true);
 end;
-$;
+$$;
 revoke all on function public.admin_update_game_date(uuid,text,timestamptz,timestamptz,text,text) from public, anon;
 grant execute on function public.admin_update_game_date(uuid,text,timestamptz,timestamptz,text,text) to authenticated, service_role;
 
@@ -626,11 +626,12 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = 'public'
-as $
+as $$
 declare
   v_date_status session_status;
   v_table_count integer:=0;
   v_registration_count integer:=0;
+  v_proposal_count integer:=0;
 begin
   if auth.uid() is null or not exists (
     select 1 from public.profiles
@@ -645,6 +646,16 @@ begin
   if v_date_status='cancelled' then raise exception 'Cette date est déjà annulée.'; end if;
 
   update public.game_dates set status='cancelled' where id=target_game_date_id;
+
+  update public.gm_proposals
+  set status='rejected',
+      admin_comment='Proposition clôturée automatiquement : la date de jeu a été annulée.',
+      reviewed_by=auth.uid(),
+      reviewed_at=now()
+  where preferred_date=(select starts_at from public.game_dates where id=target_game_date_id)
+    and status in ('pending','approved');
+  get diagnostics v_proposal_count=row_count;
+
   update public.game_tables set status='cancelled'
   where game_date_id=target_game_date_id and status<>'cancelled';
   get diagnostics v_table_count=row_count;
@@ -658,10 +669,11 @@ begin
 
   return jsonb_build_object(
     'tables_cancelled',v_table_count,
-    'registrations_cancelled',v_registration_count
+    'registrations_cancelled',v_registration_count,
+    'proposals_closed',v_proposal_count
   );
 end;
-$;
+$$;
 revoke all on function public.admin_cancel_game_date(uuid) from public, anon;
 grant execute on function public.admin_cancel_game_date(uuid) to authenticated, service_role;
 
