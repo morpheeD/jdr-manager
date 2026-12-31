@@ -112,7 +112,7 @@ BEGIN
 
   PERFORM pg_catalog.set_config('request.jwt.claim.sub',v_admin::text,true);
   IF NOT EXISTS (
-    SELECT 1 FROM public.admin_rotation_suggestions(v_table1) WHERE player_id=v_player
+    SELECT 1 FROM public.admin_rotation_suggestions(v_table2) WHERE player_id=v_player
   ) THEN
     RAISE EXCEPTION 'admin_rotation_suggestions smoke test failed.';
   END IF;
